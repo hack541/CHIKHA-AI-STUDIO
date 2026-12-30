@@ -1,5 +1,5 @@
-// CHIKHA AI STUDIO 2027 Service Worker (v2.4.0)
-const CACHE_NAME = 'chikha-studio-v2.4.0';
+// CHIKHA AI STUDIO 2027 Service Worker (v2.4.2)
+const CACHE_NAME = 'chikha-studio-v2.4.2';
 
 const PRECACHE_ASSETS = [
   '/',

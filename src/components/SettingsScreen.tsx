@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   AlertCircle,
+  Bell,
   CheckCircle2,
   Cpu,
   ExternalLink,
@@ -32,6 +33,11 @@ import {
 import { TranslationBundle } from '../i18n/translations';
 import { DEFAULT_SETTINGS } from '../services/storageService';
 import { verifyApiKey } from '../services/aiService';
+import {
+  isNativeNotificationsSupported,
+  sendTestNotification,
+} from '../services/notificationService';
+import { CURRENT_APP_VERSION } from '../data/changelog';
 
 interface SettingsScreenProps {
   settings: StudioSettings;
@@ -123,6 +129,17 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   const [showKeyMap, setShowKeyMap] = useState<Record<string, boolean>>({});
   const [testingMap, setTestingMap] = useState<Record<string, boolean>>({});
   const [tempKeys, setTempKeys] = useState<UserApiKeys>({ ...userApiKeys });
+  const [notifSending, setNotifSending] = useState(false);
+  const [notifResult, setNotifResult] = useState<{ ok: boolean; message: string } | null>(null);
+  const isNativeNotifications = isNativeNotificationsSupported();
+
+  const handleTestNotification = async () => {
+    setNotifSending(true);
+    setNotifResult(null);
+    const result = await sendTestNotification();
+    setNotifResult(result);
+    setNotifSending(false);
+  };
 
   const update = <K extends keyof StudioSettings>(key: K, value: StudioSettings[K]) => {
     onUpdateSettings({ ...settings, [key]: value });
@@ -616,7 +633,68 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           })}
         </section>
 
-        {/* SECTION 5: About, Version & What's New */}
+        {/* SECTION 5: Notifications (Capacitor Native Android) */}
+        <section className="rounded-2xl bg-[var(--chikha-bg-card)] border border-[var(--chikha-border)] p-4 sm:p-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-display font-semibold text-[var(--chikha-text-primary)]">
+              <Bell className="w-4 h-4 text-[#EC4899]" />
+              <span>Notifications</span>
+            </div>
+            <span
+              className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-semibold ${
+                isNativeNotifications
+                  ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                  : 'bg-[#25183E] text-[var(--chikha-text-secondary)] border border-[var(--chikha-border)]'
+              }`}
+            >
+              {isNativeNotifications ? 'Capacitor Android Active' : 'Web Browser Mode'}
+            </span>
+          </div>
+
+          <p className="text-xs text-[var(--chikha-text-secondary)] leading-relaxed">
+            {isNativeNotifications
+              ? 'Get a local alert whenever an AI response finishes while CHIKHA AI STUDIO is in the background.'
+              : 'Native local notifications activate automatically when running inside the Capacitor Android app.'}
+          </p>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={handleTestNotification}
+              disabled={notifSending}
+              className="min-h-[40px] px-4 rounded-xl border border-[#A020F0]/50 bg-gradient-to-r from-[#9333EA]/25 to-[#EC4899]/25 hover:from-[#9333EA]/40 hover:to-[#EC4899]/40 active:scale-[0.98] text-xs font-semibold text-white inline-flex items-center gap-2 transition-all disabled:opacity-50"
+            >
+              {notifSending ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>Sending...</span>
+                </>
+              ) : (
+                <>
+                  <Bell className="w-3.5 h-3.5 text-[#F02DAB]" />
+                  <span>Test notification</span>
+                </>
+              )}
+            </button>
+          </div>
+
+          {notifResult && (
+            <div
+              className={`text-xs flex items-start gap-1.5 pt-1 ${
+                notifResult.ok ? 'text-emerald-400' : 'text-amber-300'
+              }`}
+            >
+              {notifResult.ok ? (
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+              ) : (
+                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+              )}
+              <span>{notifResult.message}</span>
+            </div>
+          )}
+        </section>
+
+        {/* SECTION 6: About, Version & What's New */}
         <section className="rounded-2xl bg-[var(--chikha-bg-card)] border border-[var(--chikha-border)] p-4 sm:p-5 space-y-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-sm font-display font-semibold text-[var(--chikha-text-primary)]">
@@ -649,7 +727,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
             <div className="p-3 rounded-xl bg-[var(--chikha-bg-secondary)] border border-[var(--chikha-border)]">
               <div className="text-[var(--chikha-text-muted)]">Current Build Version</div>
               <div className="text-sm font-mono font-semibold text-[var(--chikha-text-primary)] mt-0.5 tabular-nums flex items-center gap-2">
-                <span>v2.4.0</span>
+                <span>{CURRENT_APP_VERSION}</span>
                 <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-sans font-bold">
                   Production Ready
                 </span>

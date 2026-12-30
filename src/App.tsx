@@ -46,6 +46,10 @@ import { SettingsScreen } from './components/SettingsScreen';
 import { WhatsNewScreen } from './components/WhatsNewScreen';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { PWAUpdateState, subscribeToPWAUpdates } from './services/pwaService';
+import {
+  notifyAiResponseReady,
+  requestNotificationPermissionOnFirstLaunch,
+} from './services/notificationService';
 import { CURRENT_APP_VERSION } from './data/changelog';
 import {
   ChevronDownIcon,
@@ -188,6 +192,11 @@ export default function App() {
       .catch(() => setApiConfigured(false));
   }, []);
 
+  // Request Capacitor native notification permission once on first launch
+  useEffect(() => {
+    void requestNotificationPermissionOnFirstLaunch();
+  }, []);
+
   // Optional custom logo if user uploaded one into Studio Files
   const customLogoFile = useMemo(() => {
     return files.find(
@@ -312,6 +321,14 @@ export default function App() {
 
       extractAndStoreGeneratedCode(resolvedText);
       setApiConfigured(true);
+
+      // Notify on Capacitor Android when AI response finishes while app is hidden
+      if (
+        typeof document !== 'undefined' &&
+        (document.hidden || document.visibilityState === 'hidden')
+      ) {
+        void notifyAiResponseReady('CHIKHA AI responded', resolvedText);
+      }
     } catch (err) {
       if (controller.signal.aborted) {
         // User stopped generation; keep partial response if any
@@ -643,54 +660,30 @@ export default function App() {
 
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-[#08060D]">
-        {/* Network-First PWA Update Notification Banner */}
-        {pwaUpdate?.hasUpdate && (
-          <div className="bg-gradient-to-r from-[#8B1CF5] via-[#A020F0] to-[#EC20A5] text-white px-3 sm:px-5 py-2 text-xs flex items-center justify-between shrink-0 shadow-lg z-30 animate-in slide-in-from-top duration-300">
-            <div className="flex items-center gap-2.5 truncate">
-              <Zap className="w-4 h-4 text-white shrink-0 animate-bounce" />
-              <div className="truncate">
-                <span className="font-bold">New version available ({pwaUpdate.version})! </span>
-                <span className="hidden sm:inline text-white/90">
-                  Update now for the latest features & improvements.
-                </span>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={pwaUpdate.applyUpdate}
-              className="px-3 py-1 rounded-xl bg-white text-[#8B1CF5] hover:bg-white/90 active:scale-95 font-bold text-xs shrink-0 ml-2 shadow-md transition-all"
-            >
-              Update Now
-            </button>
-          </div>
-        )}
-
-        {/* Compact, Unified Header — No duplicated elements or wasted bars */}
-        <header className="h-[52px] px-3 sm:px-5 flex items-center justify-between gap-2 bg-[#08060D] border-b border-[#1E152F] shrink-0 z-20">
-          {/* Left: Home Icon matching Reference UI */}
-          <div className="flex items-center gap-1.5 min-w-0 relative">
+        {/* Compact, Unified Header — Capacitor safe-area top inset aware */}
+        <header className="header-safe px-2.5 sm:px-5 flex items-center justify-between gap-1.5 sm:gap-2 bg-[#08060D] border-b border-[#1E152F] shrink-0 z-20">
+          {/* Left: Home Icon + Flexible Conversation Title */}
+          <div className="flex items-center gap-1 min-w-0 flex-1 relative">
             <button
               type="button"
               onClick={() => setActiveScreen('chat')}
               title="Home"
               aria-label="Home"
-              className="p-1.5 rounded-xl text-white hover:bg-white/10 active:scale-95 transition-all shrink-0"
+              className="w-8 h-8 flex items-center justify-center rounded-xl text-white hover:bg-white/10 active:scale-95 transition-all shrink-0"
             >
               <HomeIcon className="w-5 h-5 text-white" />
             </button>
 
             {/* Conversation Title & Menu Dropdown */}
-            <div className="relative min-w-0">
+            <div className="relative min-w-0 flex-1">
               <button
                 type="button"
                 onClick={() => setConvDropdownOpen((v) => !v)}
-                className="flex items-center gap-1 py-1 px-1.5 rounded-lg hover:bg-white/5 active:scale-98 transition-all text-start"
+                className="flex items-center gap-1 py-1 px-1 rounded-lg hover:bg-white/5 active:scale-98 transition-all text-start max-w-full min-w-0 overflow-hidden"
               >
-                <div className="min-w-0">
-                  <span className="font-display font-bold text-xs sm:text-sm text-white tracking-tight truncate block max-w-[110px] sm:max-w-[200px]">
-                    {activeConversation.title === 'New Conversation' ? 'CHIKHA AI STUDIO 2027' : activeConversation.title}
-                  </span>
-                </div>
+                <span className="font-display font-bold text-xs sm:text-sm text-white tracking-tight truncate block min-w-0">
+                  {activeConversation.title === 'New Conversation' ? 'CHIKHA AI' : activeConversation.title}
+                </span>
                 <ChevronDownIcon className="w-3.5 h-3.5 text-[#A9A0B8] shrink-0" />
               </button>
 
@@ -701,7 +694,7 @@ export default function App() {
                     onClick={() => setConvDropdownOpen(false)}
                     aria-hidden="true"
                   />
-                  <div className="absolute start-0 top-10 z-50 w-64 rounded-2xl bg-[#130E1F] border border-[#271E3C] p-2 shadow-2xl space-y-1">
+                  <div className="absolute start-0 top-10 z-50 w-64 max-w-[calc(100vw-24px)] rounded-2xl bg-[#130E1F] border border-[#271E3C] p-2 shadow-2xl space-y-1">
                     <button
                       type="button"
                       onClick={handleNewChat}
@@ -753,25 +746,25 @@ export default function App() {
             </div>
           </div>
 
-          {/* Right Zone: PWA Install, What's New, Model Selector, History, New Chat & Settings */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {/* Right Zone: Clean & uncrowded on narrow phones */}
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             {/* In-App PWA Install Button */}
             <PWAInstallButton compact />
 
-            {/* What's New Button with Current Version Tag */}
+            {/* What's New Button — desktop header (mobile accesses via bottom nav tab) */}
             <button
               type="button"
               onClick={() => setActiveScreen('whats-new')}
               title="What's New in CHIKHA AI STUDIO"
               aria-label="What's New"
-              className={`h-8 px-2 sm:px-2.5 rounded-xl border flex items-center gap-1.5 text-xs font-semibold transition-all ${
+              className={`hidden md:flex h-8 px-2.5 rounded-xl border items-center gap-1.5 text-xs font-semibold transition-all ${
                 activeScreen === 'whats-new'
                   ? 'bg-[#F02DAB]/20 border-[#F02DAB] text-white shadow-sm shadow-[#F02DAB]/20'
                   : 'bg-[#130E1F] border-[#271E3C] hover:border-[#F02DAB]/50 text-[#A9A0B8] hover:text-white'
               }`}
             >
               <Sparkles className="w-3.5 h-3.5 text-[#F02DAB] shrink-0" />
-              <span className="hidden sm:inline font-mono text-[11px]">{CURRENT_APP_VERSION}</span>
+              <span className="font-mono text-[11px]">{CURRENT_APP_VERSION}</span>
             </button>
 
             {/* Model Selector Dropdown in Header */}
@@ -779,10 +772,11 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setModelDropdownOpen((v) => !v)}
-                className="h-8 px-2 sm:px-2.5 rounded-xl bg-[#130E1F] border border-[#271E3C] hover:border-[#EC20A5]/60 text-xs font-medium text-white flex items-center gap-1.5 transition-colors shadow-sm"
+                aria-label={`Model: ${getModelShortLabel(settings.model)}`}
+                className="h-8 px-2 sm:px-2.5 rounded-xl bg-[#130E1F] border border-[#271E3C] hover:border-[#EC20A5]/60 text-xs font-medium text-white flex items-center gap-1 sm:gap-1.5 transition-colors shadow-sm"
               >
-                <SparkleModelIcon className="w-3.5 h-3.5 text-[#F02DAB]" />
-                <span className="truncate max-w-[80px] sm:max-w-[120px] hidden xs:inline">
+                <SparkleModelIcon className="w-3.5 h-3.5 text-[#F02DAB] shrink-0" />
+                <span className="truncate max-w-[120px] hidden sm:inline">
                   {getModelShortLabel(settings.model)}
                 </span>
                 <span className="text-[10px] text-[#A9A0B8]">▾</span>
@@ -795,7 +789,7 @@ export default function App() {
                     onClick={() => setModelDropdownOpen(false)}
                     aria-hidden="true"
                   />
-                  <div className="absolute right-0 top-10 z-50 w-72 rounded-2xl bg-[#130E1F] border border-[#271E3C] p-2 shadow-2xl space-y-1 max-h-80 overflow-y-auto">
+                  <div className="absolute end-0 top-10 z-50 w-72 max-w-[calc(100vw-24px)] rounded-2xl bg-[#130E1F] border border-[#271E3C] p-2 shadow-2xl space-y-1 max-h-80 overflow-y-auto">
                     <div className="px-2 py-1 text-[10px] uppercase font-mono text-[#706585] tracking-wider">
                       Select Model ({SUPPORTED_MODELS.length})
                     </div>
@@ -843,9 +837,9 @@ export default function App() {
               onClick={() => setHistoryDrawerOpen(true)}
               title="History"
               aria-label="History"
-              className="h-8 px-2 sm:px-2.5 rounded-xl bg-[#130E1F] border border-[#271E3C] hover:border-[#8B1CF5]/60 text-xs font-medium text-[#A9A0B8] hover:text-white flex items-center gap-1.5 transition-colors"
+              className="h-8 px-2 sm:px-2.5 rounded-xl bg-[#130E1F] border border-[#271E3C] hover:border-[#8B1CF5]/60 text-xs font-medium text-[#A9A0B8] hover:text-white flex items-center gap-1 transition-colors"
             >
-              <HistoryClockIcon className="w-3.5 h-3.5" />
+              <HistoryClockIcon className="w-3.5 h-3.5 shrink-0" />
               <span className="text-[10px] font-mono text-[#F02DAB] tabular-nums">
                 {conversations.length}
               </span>
@@ -857,19 +851,19 @@ export default function App() {
               onClick={handleNewChat}
               title={t.chat.newChat}
               aria-label={t.chat.newChat}
-              className="h-8 px-2.5 sm:px-3 rounded-xl bg-gradient-to-r from-[#8B1CF5] to-[#EC20A5] text-white text-xs font-semibold hover:opacity-95 active:scale-[0.98] transition-all flex items-center gap-1 shadow-md shadow-[#EC20A5]/25 whitespace-nowrap"
+              className="h-8 w-8 sm:w-auto sm:px-3 rounded-xl bg-gradient-to-r from-[#8B1CF5] to-[#EC20A5] text-white text-xs font-semibold hover:opacity-95 active:scale-[0.98] transition-all flex items-center justify-center gap-1 shadow-md shadow-[#EC20A5]/25 whitespace-nowrap shrink-0"
             >
-              <span className="text-sm font-light leading-none">+</span>
+              <span className="text-base sm:text-sm font-light leading-none">+</span>
               <span className="hidden sm:inline">{t.chat.newChat}</span>
             </button>
 
-            {/* Quick Settings Icon */}
+            {/* Quick Settings Icon — desktop header (mobile accesses via bottom nav tab) */}
             <button
               type="button"
               onClick={() => setActiveScreen('settings')}
               title={t.nav.settings}
               aria-label={t.nav.settings}
-              className={`w-8 h-8 rounded-xl flex items-center justify-center transition-all ${
+              className={`hidden md:flex w-8 h-8 rounded-xl items-center justify-center transition-all ${
                 activeScreen === 'settings'
                   ? 'text-[#F02DAB] bg-[#F02DAB]/15 border border-[#F02DAB]/30'
                   : 'text-[#A9A0B8] hover:text-white hover:bg-white/5'
@@ -879,6 +873,28 @@ export default function App() {
             </button>
           </div>
         </header>
+
+        {/* Network-First PWA Update Notification Banner */}
+        {pwaUpdate?.hasUpdate && (
+          <div className="bg-gradient-to-r from-[#8B1CF5] via-[#A020F0] to-[#EC20A5] text-white px-3 sm:px-5 py-2 text-xs flex items-center justify-between shrink-0 shadow-lg z-30 animate-in slide-in-from-top duration-300">
+            <div className="flex items-center gap-2.5 truncate min-w-0">
+              <Zap className="w-4 h-4 text-white shrink-0 animate-bounce" />
+              <div className="truncate">
+                <span className="font-bold">New version available ({pwaUpdate.version})! </span>
+                <span className="hidden sm:inline text-white/90">
+                  Update now for the latest features & improvements.
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={pwaUpdate.applyUpdate}
+              className="px-3 py-1 rounded-xl bg-white text-[#8B1CF5] hover:bg-white/90 active:scale-95 font-bold text-xs shrink-0 ms-2 shadow-md transition-all"
+            >
+              Update Now
+            </button>
+          </div>
+        )}
 
         {/* Active Screen Viewport */}
         <main className="flex-1 min-h-0 overflow-hidden bg-[#08060D]">
@@ -969,10 +985,10 @@ export default function App() {
           )}
         </main>
 
-        {/* Mobile Bottom Tab Bar matching Reference UI (60px, safe area padding) */}
+        {/* Mobile Bottom Tab Bar — Capacitor safe-area bottom inset aware */}
         <nav
           aria-label="Mobile studio navigation"
-          className="md:hidden h-[60px] pb-safe bg-[#08060D] border-t border-[#1E152F] grid grid-cols-5 items-center shrink-0 z-20"
+          className="md:hidden bottom-nav-safe bg-[#08060D] border-t border-[#1E152F] grid grid-cols-6 items-center shrink-0 z-20"
         >
           {navItems.map((item) => {
             const active = activeScreen === item.id;
@@ -981,16 +997,16 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveScreen(item.id)}
-                className={`relative min-h-[48px] flex flex-col items-center justify-center gap-1 px-1 transition-colors ${
+                className={`relative min-h-[52px] flex flex-col items-center justify-center gap-1 px-0.5 transition-colors min-w-0 ${
                   active ? 'text-[#F02DAB]' : 'text-[#A9A0B8] hover:text-white'
                 }`}
               >
                 {/* Active top indicator line */}
                 {active && (
-                  <span className="absolute top-0 left-1/2 -translate-x-1/2 w-8 h-[2.5px] bg-[#F02DAB] rounded-full shadow-[0_0_10px_#F02DAB]" />
+                  <span className="absolute top-0 left-1/2 -translate-x-1/2 w-7 h-[2.5px] bg-[#F02DAB] rounded-full shadow-[0_0_10px_#F02DAB]" />
                 )}
                 {item.renderIcon(active)}
-                <span className="text-[11px] font-medium leading-none truncate max-w-full">
+                <span className="text-[10px] font-medium leading-none truncate max-w-full">
                   {item.label}
                 </span>
               </button>

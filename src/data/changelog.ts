@@ -9,14 +9,51 @@ export interface VersionRelease {
   removed: string[];
 }
 
-export const CURRENT_APP_VERSION = 'v2.4.0';
+export const CURRENT_APP_VERSION = 'v2.4.2';
 
 export const CHANGELOG_DATA: VersionRelease[] = [
+  {
+    version: 'v2.4.2',
+    codename: 'Native Android Notifications',
+    date: 'December 2026',
+    isCurrent: true,
+    summary:
+      'Added Capacitor 8 LocalNotifications integration for Android WebView while keeping the web version seamless, plus tighter header title truncation on narrow phones.',
+    added: [
+      'Capacitor 8 LocalNotifications service (@capacitor/core@8 and @capacitor/local-notifications@8) gated behind Capacitor.isNativePlatform().',
+      'First-launch notification permission request on native Android.',
+      'Background AI response notification when a reply finishes while the app is hidden.',
+      'Notifications section with a "Test notification" button inside Settings.',
+    ],
+    changed: [
+      'Tightened header conversation title truncation with overflow-hidden on narrow phones so it never overlaps the model selector.',
+    ],
+    removed: [],
+  },
+  {
+    version: 'v2.4.1',
+    codename: 'Capacitor Android Safe-Area Polish',
+    date: 'December 2026',
+    summary:
+      'Refined safe-area inset handling for Capacitor 8 Android WebView and improved narrow-phone ergonomics across the header, bottom navigation, and chat composer.',
+    added: [
+      'Safe-area utility classes (.pt-safe, .pb-safe, .header-safe, .bottom-nav-safe) supporting --safe-area-inset-* with env() fallback.',
+      'Top and bottom safe-area padding on the mobile History drawer.',
+    ],
+    changed: [
+      'Header and bottom navigation heights now dynamically expand with top and bottom safe-area insets instead of clipping under system bars.',
+      'Decluttered the mobile header by hiding duplicate What\'s New and Settings icons on small screens and keeping dropdowns within viewport bounds.',
+      'Expanded the mobile bottom navigation grid from 5 to 6 columns so What\'s New displays cleanly on a single row.',
+      'Fixed the clipped chat input placeholder on narrow phones by adding min-w-0, tightening mobile composer spacing, and shortening the placeholder.',
+    ],
+    removed: [
+      'Duplicate PWA meta tags in index.html, duplicate API key banner in ChatScreen, and duplicate storage helpers.',
+    ],
+  },
   {
     version: 'v2.4.0',
     codename: 'Universal BYOK & PWA Engine',
     date: 'December 2026',
-    isCurrent: true,
     summary:
       'Major evolution introducing Bring-Your-Own-Key (BYOK) architecture for Google Gemini, OpenAI, Anthropic, and OpenRouter, full installable PWA compliance with network-first updates, and a dedicated release changelog.',
     added: [

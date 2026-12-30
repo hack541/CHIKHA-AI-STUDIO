@@ -656,7 +656,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           )}
 
           {/* Floating Pill Input Bar */}
-          <div className="flex items-center gap-2 p-1.5 ps-3 rounded-2xl bg-[#130E1F]/95 backdrop-blur-xl border border-[#271E3C] focus-within:border-[#F02DAB] focus-within:shadow-[0_0_20px_rgba(240,45,171,0.25)] shadow-xl transition-all">
+          <div className="flex items-center gap-1 sm:gap-2 p-1.5 ps-2 sm:ps-3 rounded-2xl bg-[#130E1F]/95 backdrop-blur-xl border border-[#271E3C] focus-within:border-[#F02DAB] focus-within:shadow-[0_0_20px_rgba(240,45,171,0.25)] shadow-xl transition-all">
             {/* Hidden File Inputs */}
             <input
               ref={fileInputRef}
@@ -683,7 +683,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
               title={t.chat.attach}
               className="p-1.5 text-[#A9A0B8] hover:text-[#F02DAB] transition-colors shrink-0"
             >
-              <ComposerPaperclipIcon className="w-5 h-5" />
+              <ComposerPaperclipIcon className="w-[18px] h-[18px] sm:w-5 sm:h-5" />
             </button>
 
             {/* Textarea Input */}
@@ -693,12 +693,12 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
               value={draftInput}
               onChange={handleTextareaChange}
               onKeyDown={handleKeyDown}
-              placeholder="Ask CHIKHA AI anything..."
-              className="flex-1 bg-transparent resize-none py-1.5 px-1 text-[14px] text-white placeholder:text-[#6A607C] focus:outline-none max-h-[130px] leading-snug"
+              placeholder="Ask CHIKHA AI..."
+              className="flex-1 min-w-0 bg-transparent resize-none py-1.5 px-1 text-[14px] text-white placeholder:text-[#6A607C] focus:outline-none max-h-[130px] leading-snug"
             />
 
             {/* Right Action Controls */}
-            <div className="flex items-center gap-1.5 shrink-0 pe-0.5">
+            <div className="flex items-center gap-0.5 sm:gap-1.5 shrink-0 pe-0.5">
               {/* Photo Gallery Icon */}
               <button
                 type="button"
@@ -707,10 +707,10 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                 aria-label="Attach photo/image"
                 className="p-1.5 text-[#A9A0B8] hover:text-[#F02DAB] transition-colors"
               >
-                <ComposerGalleryIcon className="w-5 h-5" />
+                <ComposerGalleryIcon className="w-[18px] h-[18px] sm:w-5 sm:h-5" />
               </button>
 
-              <span className="text-[#36274E] text-xs">|</span>
+              <span className="hidden sm:inline text-[#36274E] text-xs">|</span>
 
               {/* Microphone Icon with Voice Recognition */}
               <button
@@ -722,7 +722,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                   isListening ? 'text-[#F02DAB] animate-pulse' : 'text-[#A9A0B8] hover:text-white'
                 }`}
               >
-                <ComposerMicIcon className="w-5 h-5" />
+                <ComposerMicIcon className="w-[18px] h-[18px] sm:w-5 sm:h-5" />
               </button>
 
               {/* Send or Stop Button */}
@@ -731,7 +731,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                   type="button"
                   onClick={onStop}
                   aria-label={t.chat.stop}
-                  className="w-10 h-10 rounded-xl bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center transition-colors shadow-md shadow-rose-600/30 shrink-0"
+                  className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-rose-600 hover:bg-rose-500 text-white flex items-center justify-center transition-colors shadow-md shadow-rose-600/30 shrink-0"
                 >
                   <Square className="w-4 h-4 fill-current" />
                 </button>
@@ -740,9 +740,9 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
                   type="submit"
                   disabled={!draftInput.trim() && pendingAttachments.length === 0}
                   aria-label={t.chat.send}
-                  className="w-10 h-10 rounded-xl bg-gradient-to-r from-[#8B1CF5] to-[#EC20A5] text-white flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed hover:opacity-95 active:scale-[0.96] transition-all shadow-md shadow-[#EC20A5]/30 shrink-0"
+                  className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-r from-[#8B1CF5] to-[#EC20A5] text-white flex items-center justify-center disabled:opacity-40 disabled:cursor-not-allowed hover:opacity-95 active:scale-[0.96] transition-all shadow-md shadow-[#EC20A5]/30 shrink-0"
                 >
-                  <ComposerSendIcon className="w-5 h-5" />
+                  <ComposerSendIcon className="w-[18px] h-[18px] sm:w-5 sm:h-5" />
                 </button>
               )}
             </div>

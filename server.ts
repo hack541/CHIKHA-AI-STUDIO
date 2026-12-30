@@ -190,7 +190,7 @@ async function createServer() {
     res.json({
       ok: true,
       app: 'CHIKHA AI STUDIO 2027',
-      version: 'v2.4.0',
+      version: 'v2.4.2',
       byok: true,
       supportedProviders: ['gemini', 'openai', 'anthropic', 'openrouter'],
       defaultModels: {
@@ -710,6 +710,20 @@ async function createServer() {
     }
   });
 
+  // Serve Digital Asset Links JSON explicitly with application/json content type
+  app.get('/.well-known/assetlinks.json', (_req, res) => {
+    const candidates = [
+      path.resolve(__dirname, 'dist', '.well-known', 'assetlinks.json'),
+      path.resolve(__dirname, 'public', '.well-known', 'assetlinks.json'),
+    ];
+    const found = candidates.find((p) => fs.existsSync(p));
+    if (found) {
+      res.type('application/json').sendFile(found);
+      return;
+    }
+    res.status(404).json({ error: 'assetlinks.json not found' });
+  });
+
   // Serve static files in production or mount Vite middleware in development
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
@@ -720,7 +734,7 @@ async function createServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath));
+    app.use(express.static(distPath, { dotfiles: 'allow' }));
     app.get('*', (_req, res) => {
       const indexHtml = path.join(distPath, 'index.html');
       if (fs.existsSync(indexHtml)) {

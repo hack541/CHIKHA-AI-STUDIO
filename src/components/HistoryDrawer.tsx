@@ -179,7 +179,7 @@ export const HistoryDrawer: React.FC<HistoryDrawerProps> = ({ open, ...props }) 
         onClick={props.onClose}
         aria-hidden="true"
       />
-      <aside className="relative z-10 w-[84%] max-w-[320px] h-full bg-[#100D18] border-e border-[#1E152F] shadow-2xl animate-in slide-in-from-left duration-200">
+      <aside className="relative z-10 w-[84%] max-w-[320px] h-full pt-safe pb-safe bg-[#100D18] border-e border-[#1E152F] shadow-2xl animate-in slide-in-from-left duration-200">
         <HistoryList {...props} />
       </aside>
     </div>
