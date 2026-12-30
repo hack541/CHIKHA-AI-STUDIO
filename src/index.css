@@ -1,98 +1,80 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
-:root {
-  --chikha-bg-main: #08060D;
-  --chikha-bg-secondary: #100D18;
-  --chikha-bg-card: #171222;
-  --chikha-bg-card-hover: #1E172C;
-  --chikha-border: rgba(160, 32, 240, 0.2);
-  --chikha-border-strong: rgba(240, 45, 171, 0.4);
-  --chikha-text-primary: #FFFFFF;
-  --chikha-text-secondary: #A9A0B8;
-  --chikha-text-muted: #706585;
-  --chikha-purple: #A020F0;
-  --chikha-purple-bright: #B545FF;
-  --chikha-magenta: #F02DAB;
-  --chikha-magenta-glow: rgba(240, 45, 171, 0.28);
+:root,
+html.theme-dark {
+  --chikha-bg-main: #0B0914;
+  --chikha-bg-secondary: #120F1F;
+  --chikha-bg-card: #181429;
+  --chikha-bg-elevated: #211B38;
+  --chikha-border: rgba(167, 139, 250, 0.16);
+  --chikha-border-strong: rgba(236, 72, 153, 0.42);
+  --chikha-text-primary: #F8F7FC;
+  --chikha-text-secondary: #B4ADC9;
+  --chikha-text-muted: #7F7799;
+  --chikha-accent: #8B5CF6;
+  --chikha-accent-2: #EC4899;
+  --chikha-accent-soft: rgba(139, 92, 246, 0.16);
+  --chikha-danger-bg: rgba(159, 18, 57, 0.2);
+  --chikha-danger-border: rgba(244, 63, 94, 0.4);
+  --chikha-danger-text: #FECDD3;
+  --chikha-success-bg: rgba(16, 185, 129, 0.14);
+  --chikha-success-border: rgba(16, 185, 129, 0.35);
+  --chikha-success-text: #6EE7B7;
+  --chikha-code-bg: #07050E;
+  --chikha-user-bubble: linear-gradient(135deg, #6D28D9 0%, #BE185D 100%);
+  color-scheme: dark;
 }
 
-html.theme-midnight {
-  --chikha-bg-main: #040308;
-  --chikha-bg-secondary: #0B0812;
-  --chikha-bg-card: #120E1D;
-  --chikha-bg-card-hover: #181326;
-  --chikha-border: rgba(160, 32, 240, 0.24);
-  --chikha-border-strong: rgba(240, 45, 171, 0.48);
-  --chikha-text-primary: #FFFFFF;
-  --chikha-text-secondary: #C8BED9;
-  --chikha-text-muted: #8C80A3;
-}
-
-html.theme-daylight {
-  --chikha-bg-main: #F7F5FB;
-  --chikha-bg-secondary: #EFEBF6;
+html.theme-light {
+  --chikha-bg-main: #F6F5FA;
+  --chikha-bg-secondary: #FFFFFF;
   --chikha-bg-card: #FFFFFF;
-  --chikha-bg-card-hover: #F5F0FC;
-  --chikha-border: rgba(126, 34, 206, 0.16);
-  --chikha-border-strong: rgba(219, 39, 119, 0.38);
-  --chikha-text-primary: #140E21;
-  --chikha-text-secondary: #4B3E66;
-  --chikha-text-muted: #75678F;
+  --chikha-bg-elevated: #EFECF8;
+  --chikha-border: rgba(91, 63, 158, 0.15);
+  --chikha-border-strong: rgba(124, 58, 237, 0.45);
+  --chikha-text-primary: #171326;
+  --chikha-text-secondary: #4E4668;
+  --chikha-text-muted: #746C8E;
+  --chikha-accent: #7C3AED;
+  --chikha-accent-2: #DB2777;
+  --chikha-accent-soft: rgba(124, 58, 237, 0.1);
+  --chikha-danger-bg: rgba(254, 226, 226, 0.85);
+  --chikha-danger-border: rgba(225, 29, 72, 0.35);
+  --chikha-danger-text: #9F1239;
+  --chikha-success-bg: rgba(209, 250, 229, 0.85);
+  --chikha-success-border: rgba(5, 150, 105, 0.35);
+  --chikha-success-text: #065F46;
+  --chikha-code-bg: #131020;
+  --chikha-user-bubble: linear-gradient(135deg, #7C3AED 0%, #DB2777 100%);
+  color-scheme: light;
 }
 
 @layer base {
+  html {
+    background-color: var(--chikha-bg-main);
+    color: var(--chikha-text-primary);
+  }
+
   body {
-    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: 'IBM Plex Sans Arabic', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
     background-color: var(--chikha-bg-main);
     color: var(--chikha-text-primary);
     overflow-x: hidden;
   }
 
   h1, h2, h3, h4, .font-display {
-    font-family: 'Outfit', sans-serif;
+    font-family: 'IBM Plex Sans Arabic', 'Plus Jakarta Sans', system-ui, sans-serif;
     text-wrap: balance;
   }
 
   code, pre, .font-mono {
-    font-family: 'JetBrains Mono', monospace;
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
     font-variant-numeric: tabular-nums;
   }
 }
 
-/* Glass & Neon effects */
-.chikha-glass {
-  background: rgba(19, 14, 31, 0.85);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(160, 32, 240, 0.22);
-}
-
-.chikha-glass-card {
-  background: rgba(23, 18, 34, 0.8);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(160, 32, 240, 0.2);
-}
-
-.chikha-glow-pill {
-  box-shadow: 0 0 15px rgba(240, 45, 171, 0.35);
-}
-
-@keyframes neon-pulse {
-  0%, 100% {
-    box-shadow: 0 0 25px rgba(240, 45, 171, 0.22), 0 0 50px rgba(160, 32, 240, 0.12);
-  }
-  50% {
-    box-shadow: 0 0 35px rgba(240, 45, 171, 0.42), 0 0 70px rgba(160, 32, 240, 0.24);
-  }
-}
-
-.animate-neon-pulse {
-  animation: neon-pulse 3.5s ease-in-out infinite;
-}
-
-/* Custom sleek scrollbars for studio panels */
+/* Custom sleek scrollbars */
 ::-webkit-scrollbar {
   width: 5px;
   height: 5px;
@@ -103,14 +85,15 @@ html.theme-daylight {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(160, 32, 240, 0.3);
+  background: rgba(139, 92, 246, 0.3);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(240, 45, 171, 0.5);
+  background: rgba(236, 72, 153, 0.5);
 }
 
+/* Capacitor 8 Android safe-area inset utilities */
 .pt-safe {
   padding-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
 }
@@ -121,8 +104,8 @@ html.theme-daylight {
 
 .header-safe {
   padding-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
-  height: calc(52px + var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
-  min-height: calc(52px + var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
+  height: calc(56px + var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
+  min-height: calc(56px + var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
 }
 
 .bottom-nav-safe {

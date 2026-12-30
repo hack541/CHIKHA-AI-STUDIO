@@ -61,7 +61,7 @@ export function registerServiceWorker(onUpdate?: (state: PWAUpdateState) => void
 function notifyUpdateAvailable() {
   const state: PWAUpdateState = {
     hasUpdate: true,
-    version: 'v2.4.2',
+    version: 'v2.6.0',
     applyUpdate: () => {
       if (waitingWorker) {
         waitingWorker.postMessage({ type: 'SKIP_WAITING' });
@@ -84,7 +84,7 @@ export function subscribeToPWAUpdates(callback: UpdateCallback): () => void {
   if (waitingWorker) {
     callback({
       hasUpdate: true,
-      version: 'v2.4.2',
+      version: 'v2.6.0',
       applyUpdate: () => {
         waitingWorker?.postMessage({ type: 'SKIP_WAITING' });
       },

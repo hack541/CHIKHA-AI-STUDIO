@@ -1,159 +1,69 @@
-export type ScreenId = 'chat' | 'preview' | 'files' | 'code' | 'settings' | 'whats-new';
+export type ScreenId = 'chat' | 'controls' | 'settings' | 'whats-new';
 
-export type LanguageCode = 'en' | 'ar' | 'fr' | 'es';
+export type LanguageCode = 'ar' | 'en';
 
-export type ThemeMode = 'obsidian' | 'midnight' | 'daylight';
+export type ThemeMode = 'dark' | 'light';
 
-export type ApiProviderId = 'gemini' | 'openai' | 'anthropic' | 'openrouter';
+export type SafetyCategory =
+  | 'HARM_CATEGORY_HARASSMENT'
+  | 'HARM_CATEGORY_HATE_SPEECH'
+  | 'HARM_CATEGORY_SEXUALLY_EXPLICIT'
+  | 'HARM_CATEGORY_DANGEROUS_CONTENT';
 
-export type AiModelId =
-  | 'gemini-3.5-flash-lite'
-  | 'gemini-4-hydrogen'
-  | 'gemini-helium'
-  | 'gpt-4o-mini'
-  | 'gpt-4o'
-  | 'o3-mini'
-  | 'claude-3-5-haiku-20241022'
-  | 'claude-3-5-sonnet-20241022'
-  | 'claude-3-7-sonnet'
-  | 'deepseek/deepseek-r1'
-  | 'meta-llama/llama-3.3-70b-instruct';
+export type SafetyThreshold =
+  | 'DEFAULT'
+  | 'BLOCK_NONE'
+  | 'BLOCK_ONLY_HIGH'
+  | 'BLOCK_MEDIUM_AND_ABOVE'
+  | 'BLOCK_LOW_AND_ABOVE';
 
-export type ThinkingLevel = 'minimal' | 'low' | 'medium' | 'high';
+export type SafetySettingsMap = Record<SafetyCategory, SafetyThreshold>;
 
-export interface UserApiKeys {
-  gemini?: string;
-  openai?: string;
-  anthropic?: string;
-  openrouter?: string;
+export const SAFETY_CATEGORIES: SafetyCategory[] = [
+  'HARM_CATEGORY_HARASSMENT',
+  'HARM_CATEGORY_HATE_SPEECH',
+  'HARM_CATEGORY_SEXUALLY_EXPLICIT',
+  'HARM_CATEGORY_DANGEROUS_CONTENT',
+];
+
+export const DEFAULT_SAFETY_SETTINGS: SafetySettingsMap = {
+  HARM_CATEGORY_HARASSMENT: 'DEFAULT',
+  HARM_CATEGORY_HATE_SPEECH: 'DEFAULT',
+  HARM_CATEGORY_SEXUALLY_EXPLICIT: 'DEFAULT',
+  HARM_CATEGORY_DANGEROUS_CONTENT: 'DEFAULT',
+};
+
+export interface RuntimeGeminiModel {
+  id: string;
+  fullName: string;
+  displayName: string;
+  description: string;
+  supportedGenerationMethods: string[];
+  inputTokenLimit?: number;
+  outputTokenLimit?: number;
+  temperature?: number;
+  maxTemperature?: number;
+  topP?: number;
+  topK?: number;
+  supportsGenerateContent: boolean;
+  supportsImageGeneration: boolean;
 }
 
 export interface ApiKeyTestStatus {
   status: 'untested' | 'testing' | 'valid' | 'invalid';
   message?: string;
+  rawError?: string;
+  modelCount?: number;
   testedAt?: number;
 }
 
-export interface ModelMetadata {
-  id: AiModelId;
-  name: string;
-  provider: ApiProviderId;
-  providerLabel: string;
-  description: string;
-  tag: string;
-}
-
-export const SUPPORTED_MODELS: ModelMetadata[] = [
-  {
-    id: 'gemini-3.5-flash-lite',
-    name: 'Gemini 3.5 Flash Lite',
-    provider: 'gemini',
-    providerLabel: 'Google',
-    description: 'Ultra-fast (~600ms), lightweight, and ideal for quick iterations.',
-    tag: 'Fastest',
-  },
-  {
-    id: 'gemini-4-hydrogen',
-    name: 'Gemini 4 Hydrogen',
-    provider: 'gemini',
-    providerLabel: 'Google',
-    description: 'Advanced reasoning, multimodal understanding, and code architecture.',
-    tag: 'Deep Thinker',
-  },
-  {
-    id: 'gemini-helium',
-    name: 'Gemini Helium',
-    provider: 'gemini',
-    providerLabel: 'Google',
-    description: 'Balanced speed, high precision, and creative fluency.',
-    tag: 'Balanced',
-  },
-  {
-    id: 'gpt-4o-mini',
-    name: 'GPT-4o Mini',
-    provider: 'openai',
-    providerLabel: 'OpenAI',
-    description: 'Lightweight flagship intelligence with rapid completion speeds.',
-    tag: 'Fast & Smart',
-  },
-  {
-    id: 'gpt-4o',
-    name: 'GPT-4o',
-    provider: 'openai',
-    providerLabel: 'OpenAI',
-    description: 'High-capability omni model for complex reasoning and frontend tasks.',
-    tag: 'Flagship',
-  },
-  {
-    id: 'o3-mini',
-    name: 'o3-mini',
-    provider: 'openai',
-    providerLabel: 'OpenAI',
-    description: 'STEM reasoning, logic verification, and complex algorithmic coding.',
-    tag: 'Math & Code',
-  },
-  {
-    id: 'claude-3-5-haiku-20241022',
-    name: 'Claude 3.5 Haiku',
-    provider: 'anthropic',
-    providerLabel: 'Anthropic',
-    description: 'Blazing fast responses with crisp human-like writing.',
-    tag: 'Snappy',
-  },
-  {
-    id: 'claude-3-5-sonnet-20241022',
-    name: 'Claude 3.5 Sonnet',
-    provider: 'anthropic',
-    providerLabel: 'Anthropic',
-    description: 'The industry benchmark for TypeScript, UI craft, and debugging.',
-    tag: 'Top Coder',
-  },
-  {
-    id: 'claude-3-7-sonnet',
-    name: 'Claude 3.7 Sonnet',
-    provider: 'anthropic',
-    providerLabel: 'Anthropic',
-    description: 'Hybrid thinking model capable of both rapid and extended reasoning.',
-    tag: 'Hybrid Thought',
-  },
-  {
-    id: 'deepseek/deepseek-r1',
-    name: 'DeepSeek R1',
-    provider: 'openrouter',
-    providerLabel: 'OpenRouter',
-    description: 'Open reasoning model with chain-of-thought verification via OpenRouter.',
-    tag: 'Open Weights',
-  },
-  {
-    id: 'meta-llama/llama-3.3-70b-instruct',
-    name: 'Llama 3.3 70B',
-    provider: 'openrouter',
-    providerLabel: 'OpenRouter',
-    description: 'Meta state-of-the-art open model with broad world knowledge.',
-    tag: 'Meta Open',
-  },
-];
-
-export function getProviderForModel(modelId: string): ApiProviderId {
-  const meta = SUPPORTED_MODELS.find((m) => m.id === modelId);
-  if (meta) return meta.provider;
-  const m = modelId.toLowerCase();
-  if (m.startsWith('gemini')) return 'gemini';
-  if (m.startsWith('gpt') || m.startsWith('o1') || m.startsWith('o3')) return 'openai';
-  if (m.startsWith('claude')) return 'anthropic';
-  if (m.includes('/') || m.includes('deepseek') || m.includes('llama')) return 'openrouter';
-  return 'gemini';
-}
-
-export interface AttachmentItem {
-  id: string;
-  name: string;
-  mimeType: string;
-  size: number;
-  kind: 'image' | 'document' | 'text';
-  data?: string; // base64 payload for image or PDF
-  textContent?: string; // plain text for code/txt/md/json
-  previewUrl?: string; // data URL for rendering image thumbnails
+export interface ApiErrorInfo {
+  code: string;
+  messageAr: string;
+  messageEn: string;
+  rawError: string;
+  status?: number;
+  retryAfterSec?: number;
 }
 
 export interface ChatMessage {
@@ -161,10 +71,10 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   createdAt: number;
-  attachments?: AttachmentItem[];
+  editedAt?: number;
   isError?: boolean;
+  rawError?: string;
   model?: string;
-  provider?: ApiProviderId;
 }
 
 export interface Conversation {
@@ -175,29 +85,18 @@ export interface Conversation {
   messages: ChatMessage[];
 }
 
-export interface WorkspaceFile {
-  id: string;
-  name: string;
-  mimeType: string;
-  size: number;
-  kind: 'image' | 'code' | 'document';
-  language?: string;
-  content?: string; // text/code content
-  dataUrl?: string; // data URL for images or binary files
-  source: 'upload' | 'chat' | 'created';
-  createdAt: number;
-  updatedAt: number;
-}
-
 export interface StudioSettings {
   language: LanguageCode;
   theme: ThemeMode;
-  model: AiModelId;
-  thinkingLevel: ThinkingLevel;
+  model: string;
   systemInstruction: string;
+  useCustomTemperature: boolean;
+  temperature: number;
+  useCustomMaxTokens: boolean;
+  maxOutputTokens: number;
+  safetySettings: SafetySettingsMap;
   streamResponses: boolean;
   enterToSend: boolean;
-  autoExtractCode: boolean;
   showTimestamps: boolean;
 }
 
@@ -205,4 +104,121 @@ export interface ExtractedCodeBlock {
   language: string;
   code: string;
   index: number;
+}
+
+// ---------- Multi-Provider AI Router Types ----------
+
+export type RouterProviderType =
+  | 'gemini'
+  | 'groq'
+  | 'openrouter'
+  | 'mistral'
+  | 'openai-compatible';
+
+export type ApiStrength =
+  | 'code'
+  | 'reasoning'
+  | 'vision'
+  | 'longContext'
+  | 'fastChat';
+
+export const ALL_STRENGTHS: ApiStrength[] = [
+  'code',
+  'reasoning',
+  'vision',
+  'longContext',
+  'fastChat',
+];
+
+export type RouterApiStatus = 'ready' | 'cooling' | 'invalid';
+
+export interface RouterApiEntry {
+  id: string;
+  name: string;
+  provider: RouterProviderType;
+  key: string;
+  baseUrl: string;
+  model: string;
+  strengths: ApiStrength[];
+  priority: number; // Lower number = higher priority
+  enabled: boolean;
+  concurrencyLimit: number;
+  contextLimit?: number;
+  status: RouterApiStatus;
+  cooldownUntil?: number; // Unix ms
+  lastError?: string;
+  lastTestedAt?: number;
+  cachedModels?: RuntimeGeminiModel[];
+  autoRank?: Partial<Record<ApiStrength, CategoryRankScore>>;
+}
+
+export interface CategoryRankScore {
+  model: string; // Cache invalidated whenever api.model !== model
+  score: number; // 0-100 blended score (benchmark + real usage)
+  benchScore?: number; // 0-100 from max 3 short known-answer checks
+  benchPassed?: number;
+  benchTotal?: number;
+  benchAt?: number;
+  usageCount: number;
+  usageSuccess: number;
+  avgLatencyMs?: number;
+  lastUpdatedAt: number;
+}
+
+export type RouterLogEventType =
+  | 'selected'
+  | 'success'
+  | 'retry'
+  | 'failover'
+  | 'cooldown'
+  | 'simulated_quota'
+  | 'invalid'
+  | 'continued'
+  | 'context_compacted'
+  | 'all_unavailable'
+  | 'auto_rank'
+  | 'test';
+
+export interface RouterLogEntry {
+  id: string;
+  timestamp: number;
+  event: RouterLogEventType;
+  apiName?: string;
+  provider?: RouterProviderType;
+  strength?: ApiStrength;
+  detail: string; // Never includes keys or message content
+  durationMs?: number;
+}
+
+export interface RequestClassification {
+  primaryStrength: ApiStrength;
+  strengths: ApiStrength[];
+  estimatedTokens: number;
+  hasCode: boolean;
+  hasImages: boolean;
+  isLong: boolean;
+}
+
+export interface ProjectFileEntry {
+  id: string;
+  name: string;
+  content: string;
+  updatedAt: number;
+}
+
+export interface SharedProjectMemory {
+  currentTask: string;
+  decisions: string;
+  progress: string;
+  rollingSummary: string;
+  files: ProjectFileEntry[];
+  updatedAt: number;
+}
+
+export interface AllUnavailableState {
+  earliestRetryAt: number;
+  pendingText: string;
+  conversationId: string;
+  assistantPlaceholderId: string;
+  historyForRequest: ChatMessage[];
 }

@@ -1,438 +1,473 @@
-import { LanguageCode } from '../types/studio';
+import { LanguageCode, SafetyCategory, SafetyThreshold } from '../types/studio';
 
 export interface TranslationBundle {
+  appName: string;
+  appTagline: string;
   nav: {
     chat: string;
-    preview: string;
-    files: string;
-    code: string;
+    history: string;
+    controls: string;
     settings: string;
     whatsNew: string;
   };
   chat: {
     newChat: string;
     history: string;
-    clearChat: string;
-    confirmClear: string;
-    cancel: string;
     placeholder: string;
     send: string;
     stop: string;
-    attach: string;
     copy: string;
     copied: string;
     regenerate: string;
     retry: string;
+    edit: string;
+    saveAndSend: string;
+    cancel: string;
+    edited: string;
     thinking: string;
     emptyTitle: string;
     emptySubtitle: string;
-    searchHistory: string;
-    noHistory: string;
-    clearAllHistory: string;
-    openCode: string;
-    openPreview: string;
+    missingKeyTitle: string;
+    missingKeyBody: string;
+    addKeyCta: string;
+    missingModelTitle: string;
+    missingModelBody: string;
+    loadModelsCta: string;
+    realErrorLabel: string;
+    quickPrompts: Array<{ title: string; prompt: string }>;
   };
-  preview: {
+  history: {
     title: string;
-    mobile: string;
-    tablet: string;
-    desktop: string;
-    refresh: string;
-    editCode: string;
-    emptyNote: string;
-  };
-  files: {
-    title: string;
-    upload: string;
-    newFile: string;
-    search: string;
-    all: string;
-    images: string;
-    code: string;
-    docs: string;
+    newChat: string;
+    searchPlaceholder: string;
     empty: string;
-    attachToChat: string;
-    openInCode: string;
-    download: string;
+    noResults: string;
+    rename: string;
+    saveName: string;
     delete: string;
+    exportChat: string;
+    exportMd: string;
+    exportJson: string;
+    exportAll: string;
+    clearAll: string;
+    confirmClearAll: string;
+    cancel: string;
+    messagesCount: (n: number) => string;
+    defaultTitle: string;
   };
-  code: {
+  models: {
+    pickerLabel: string;
+    noModelSelected: string;
+    searchPlaceholder: string;
+    refresh: string;
+    loading: string;
+    emptyNeedKey: string;
+    emptyNoModels: string;
+    inputLimit: string;
+    outputLimit: string;
+    loadedCount: (n: number) => string;
+  };
+  controls: {
     title: string;
-    newSnippet: string;
-    copy: string;
-    saveToFiles: string;
-    saved: string;
-    sendToPreview: string;
-    askAi: string;
-    download: string;
-    empty: string;
+    subtitle: string;
+    modelSection: string;
+    systemInstruction: string;
+    systemInstructionHint: string;
+    systemInstructionPlaceholder: string;
+    clearSystemInstruction: string;
+    parametersSection: string;
+    temperature: string;
+    temperatureDefault: string;
+    temperatureCustom: string;
+    temperatureHint: string;
+    maxOutputTokens: string;
+    maxTokensDefault: string;
+    maxTokensCustom: string;
+    maxTokensHint: string;
+    safetySection: string;
+    safetyHint: string;
+    safetyCategories: Record<SafetyCategory, string>;
+    safetyThresholds: Record<SafetyThreshold, string>;
+    chatBehavior: string;
+    streamResponses: string;
+    enterToSend: string;
+    showTimestamps: string;
+    resetControls: string;
   };
   settings: {
     title: string;
+    subtitle: string;
+    apiKeySection: string;
+    apiKeySubtitle: string;
+    apiKeyPrivacyNote: string;
+    apiKeyLabel: string;
+    apiKeyPlaceholder: string;
+    getApiKeyLink: string;
+    saveKey: string;
+    saved: string;
+    testKey: string;
+    testing: string;
+    deleteKey: string;
+    showKey: string;
+    hideKey: string;
+    statusValid: (count: number) => string;
+    statusUntested: string;
+    statusMissing: string;
+    realErrorLabel: string;
+    appearanceSection: string;
     language: string;
+    arabic: string;
+    english: string;
     theme: string;
-    aiPreferences: string;
-    chatPreferences: string;
-    about: string;
-    version: string;
-    model: string;
-    reasoningDepth: string;
-    systemPrompt: string;
-    streamResponses: string;
-    enterToSend: string;
-    autoExtractCode: string;
-    showTimestamps: string;
-    resetDefaults: string;
+    darkTheme: string;
+    lightTheme: string;
+    notificationsSection: string;
+    notificationsNativeDesc: string;
+    notificationsWebDesc: string;
+    notificationsNativeBadge: string;
+    notificationsWebBadge: string;
+    testNotification: string;
+    sending: string;
+    aboutSection: string;
+    versionLabel: string;
+    viewWhatsNew: string;
+    remainingStagesNote: string;
   };
 }
 
-const en: TranslationBundle = {
-  nav: {
-    chat: 'Chat',
-    preview: 'Preview',
-    files: 'Files',
-    code: 'Code',
-    settings: 'Settings',
-    whatsNew: "What's New",
-  },
-  chat: {
-    newChat: 'New Chat',
-    history: 'History',
-    clearChat: 'Clear',
-    confirmClear: 'Confirm Clear',
-    cancel: 'Cancel',
-    placeholder: 'Ask CHIKHA AI anything, paste code, or attach files...',
-    send: 'Send',
-    stop: 'Stop',
-    attach: 'Attach',
-    copy: 'Copy',
-    copied: 'Copied',
-    regenerate: 'Regenerate',
-    retry: 'Retry',
-    thinking: 'Generating response...',
-    emptyTitle: 'CHIKHA AI STUDIO 2027',
-    emptySubtitle: 'Start a conversation, attach images or documents, or generate live UI previews and code.',
-    searchHistory: 'Search conversations...',
-    noHistory: 'No conversations yet.',
-    clearAllHistory: 'Clear All',
-    openCode: 'Open in Code',
-    openPreview: 'Preview',
-  },
-  preview: {
-    title: 'Live Preview',
-    mobile: 'Mobile',
-    tablet: 'Tablet',
-    desktop: 'Desktop',
-    refresh: 'Refresh',
-    editCode: 'Edit Code',
-    emptyNote: 'Interactive HTML/CSS/SVG code generated in Chat or edited in Code renders live here.',
-  },
-  files: {
-    title: 'Studio Files',
-    upload: 'Upload Files',
-    newFile: 'New File',
-    search: 'Search files...',
-    all: 'All',
-    images: 'Images',
-    code: 'Code',
-    docs: 'Documents',
-    empty: 'No files in your workspace yet. Upload images, documents, or save code snippets from Chat.',
-    attachToChat: 'Attach to Chat',
-    openInCode: 'Open in Code',
-    download: 'Download',
-    delete: 'Delete',
-  },
-  code: {
-    title: 'Code Workspace',
-    newSnippet: 'New Snippet',
-    copy: 'Copy',
-    saveToFiles: 'Save to Files',
-    saved: 'Saved',
-    sendToPreview: 'Preview',
-    askAi: 'Ask AI to Review',
-    download: 'Download',
-    empty: 'Write or edit code here, or open any code block from Chat.',
-  },
-  settings: {
-    title: 'Studio Settings',
-    language: 'Language',
-    theme: 'Theme',
-    aiPreferences: 'AI Preferences',
-    chatPreferences: 'Chat Preferences',
-    about: 'About CHIKHA AI',
-    version: 'App Version',
-    model: 'AI Model',
-    reasoningDepth: 'Reasoning Depth',
-    systemPrompt: 'Custom System Instructions',
-    streamResponses: 'Stream responses live',
-    enterToSend: 'Press Enter to send message',
-    autoExtractCode: 'Auto-save code blocks to Files',
-    showTimestamps: 'Show message timestamps',
-    resetDefaults: 'Reset Preferences',
-  },
-};
-
 const ar: TranslationBundle = {
+  appName: 'CHIKHA AI',
+  appTagline: 'مساحة عمل ذكاء اصطناعي بسيطة وسريعة',
   nav: {
     chat: 'المحادثة',
-    preview: 'المعاينة',
-    files: 'الملفات',
-    code: 'الأكواد',
+    history: 'السجل',
+    controls: 'التحكم',
     settings: 'الإعدادات',
     whatsNew: 'ما الجديد',
   },
   chat: {
     newChat: 'محادثة جديدة',
     history: 'السجل',
-    clearChat: 'مسح',
-    confirmClear: 'تأكيد المسح',
-    cancel: 'إلغاء',
-    placeholder: 'اسأل CHIKHA AI أي شيء، أو ألصق كوداً، أو أرفق ملفات...',
+    placeholder: 'اكتب رسالتك هنا (عربي، دارجة تونسية، أو إنجليزي)...',
     send: 'إرسال',
     stop: 'إيقاف',
-    attach: 'إرفاق',
     copy: 'نسخ',
     copied: 'تم النسخ',
     regenerate: 'إعادة التوليد',
     retry: 'إعادة المحاولة',
-    thinking: 'جاري إنشاء الرد...',
-    emptyTitle: 'CHIKHA AI STUDIO 2027',
-    emptySubtitle: 'ابدأ محادثة ذكية، أرفق صوراً أو مستندات، أو أنشئ معاينات وأكواداً تفاعلية.',
-    searchHistory: 'ابحث في المحادثات...',
-    noHistory: 'لا توجد محادثات بعد.',
-    clearAllHistory: 'مسح الكل',
-    openCode: 'فتح في المحرر',
-    openPreview: 'معاينة',
+    edit: 'تعديل',
+    saveAndSend: 'حفظ وإرسال',
+    cancel: 'إلغاء',
+    edited: 'معدّلة',
+    thinking: 'جاري كتابة الرد...',
+    emptyTitle: 'مرحباً بك في CHIKHA AI',
+    emptySubtitle:
+      'مساعدك الذكي السهل والسريع. اكتب بالعربية الفصحى، بالدارجة التونسية، أو بالإنجليزية.',
+    missingKeyTitle: 'أضف مفتاح Gemini API أولاً',
+    missingKeyBody:
+      'المفتاح يُحفظ على جهازك فقط ويُرسل في ترويسة x-goog-api-key. يقبل أي صيغة مفتاح (بما فيها AQ.).',
+    addKeyCta: 'فتح الإعدادات',
+    missingModelTitle: 'اختر موديلاً من القائمة',
+    missingModelBody:
+      'يتم تحميل الموديلات المتوفرة مباشرةً من Gemini API بدون أسماء ثابتة.',
+    loadModelsCta: 'تحميل الموديلات',
+    realErrorLabel: 'تفاصيل الخطأ من الخادم:',
+    quickPrompts: [
+      {
+        title: 'حوار بالدارجة التونسية',
+        prompt: 'عسلامة! جاوبني بالدارجة التونسية واعطيني 3 نصائح باش ننظّم نهاري.',
+      },
+      {
+        title: 'اكتب كود TypeScript',
+        prompt: 'اكتب دالة TypeScript نظيفة لإعادة المحاولة (retry) مع تأخير متزايد، مع مثال استخدام.',
+      },
+      {
+        title: 'لخّص فكرة أو نص',
+        prompt: 'فسّرلي ببساطة كيفاش يخدم streaming في تطبيقات الذكاء الاصطناعي.',
+      },
+    ],
   },
-  preview: {
-    title: 'المعاينة المباشرة',
-    mobile: 'جوال',
-    tablet: 'لوحي',
-    desktop: 'سطح المكتب',
-    refresh: 'تحديث',
-    editCode: 'تعديل الكود',
-    emptyNote: 'تظهر هنا المعاينة التفاعلية لأكواد HTML و CSS و SVG المنشأة في المحادثة أو المحرر.',
-  },
-  files: {
-    title: 'ملفات الاستوديو',
-    upload: 'رفع ملفات',
-    newFile: 'ملف جديد',
-    search: 'ابحث في الملفات...',
-    all: 'الكل',
-    images: 'صور',
-    code: 'أكواد',
-    docs: 'مستندات',
-    empty: 'لا توجد ملفات بعد. ارفع صوراً أو مستندات أو احفظ مقاطع الكود من المحادثة.',
-    attachToChat: 'إرفاق بالمحادثة',
-    openInCode: 'فتح في المحرر',
-    download: 'تنزيل',
+  history: {
+    title: 'سجل المحادثات',
+    newChat: 'محادثة جديدة',
+    searchPlaceholder: 'ابحث في العناوين والرسائل...',
+    empty: 'لا توجد محادثات بعد. ابدأ أول محادثة!',
+    noResults: 'لا توجد نتائج مطابقة لبحثك.',
+    rename: 'إعادة تسمية',
+    saveName: 'حفظ',
     delete: 'حذف',
+    exportChat: 'تصدير',
+    exportMd: 'Markdown',
+    exportJson: 'JSON',
+    exportAll: 'تصدير الكل (JSON)',
+    clearAll: 'مسح السجل',
+    confirmClearAll: 'تأكيد مسح الكل',
+    cancel: 'إلغاء',
+    messagesCount: (n) => (n === 0 ? 'فارغة' : n === 1 ? 'رسالة واحدة' : `${n} رسائل`),
+    defaultTitle: 'محادثة جديدة',
   },
-  code: {
-    title: 'مساحة الأكواد',
-    newSnippet: 'مقطع جديد',
-    copy: 'نسخ',
-    saveToFiles: 'حفظ في الملفات',
-    saved: 'تم الحفظ',
-    sendToPreview: 'معاينة',
-    askAi: 'مراجعة بالذكاء الاصطناعي',
-    download: 'تنزيل',
-    empty: 'اكتب أو عدل الكود هنا، أو افتح أي مقطع برمجي من المحادثة.',
+  models: {
+    pickerLabel: 'الموديل',
+    noModelSelected: 'اختر موديلاً',
+    searchPlaceholder: 'ابحث في الموديلات المحمّلة...',
+    refresh: 'تحديث القائمة',
+    loading: 'جاري تحميل الموديلات من API...',
+    emptyNeedKey: 'أضف مفتاح Gemini API في الإعدادات لتحميل الموديلات المتاحة.',
+    emptyNoModels: 'لم يتم العثور على موديلات تدعم generateContent لهذا المفتاح.',
+    inputLimit: 'الإدخال',
+    outputLimit: 'الإخراج',
+    loadedCount: (n) => `${n} موديل متاح`,
   },
-  settings: {
-    title: 'إعدادات الاستوديو',
-    language: 'اللغة',
-    theme: 'المظهر',
-    aiPreferences: 'تفضيلات الذكاء الاصطناعي',
-    chatPreferences: 'تفضيلات المحادثة',
-    about: 'حول CHIKHA AI',
-    version: 'إصدار التطبيق',
-    model: 'نموذج الذكاء الاصطناعي',
-    reasoningDepth: 'عمق التحليل',
-    systemPrompt: 'تعليمات النظام المخصصة',
-    streamResponses: 'بث الردود مباشرة',
-    enterToSend: 'الإرسال عند الضغط على Enter',
-    autoExtractCode: 'حفظ الأكواد تلقائياً في الملفات',
+  controls: {
+    title: 'التحكم والنموذج',
+    subtitle: 'الموديلات المحمّلة مباشرةً من API وإعدادات التوليد والأمان.',
+    modelSection: 'الموديل النشط (ديناميكي)',
+    systemInstruction: 'تعليمات النظام (System Instructions)',
+    systemInstructionHint:
+      'المساعد يردّ تلقائياً بنفس لغة المستخدم (بما فيها الدارجة التونسية). أضف هنا توجيهات إضافية.',
+    systemInstructionPlaceholder: 'مثال: كن مختصراً، واستعمل الدارجة التونسية أو الفصحى حسب سؤالي...',
+    clearSystemInstruction: 'مسح',
+    parametersSection: 'معاملات التوليد',
+    temperature: 'الحرارة (Temperature)',
+    temperatureDefault: 'افتراضي الموديل',
+    temperatureCustom: 'قيمة مخصصة',
+    temperatureHint: 'قيمة أقل = إجابات أدق وأكثر ثباتاً. قيمة أعلى = إبداع أكبر.',
+    maxOutputTokens: 'الحد الأقصى للرموز (Max Output Tokens)',
+    maxTokensDefault: 'افتراضي الموديل',
+    maxTokensCustom: 'قيمة مخصصة',
+    maxTokensHint: 'اتركه على الوضع الافتراضي إذا أردت أن يختار الموديل الطول المناسب تلقائياً.',
+    safetySection: 'إعدادات الأمان (Safety Settings)',
+    safetyHint: 'اختر مستوى الحجب لكل فئة أو اتركها على افتراضي الموديل.',
+    safetyCategories: {
+      HARM_CATEGORY_HARASSMENT: 'المضايقة',
+      HARM_CATEGORY_HATE_SPEECH: 'خطاب الكراهية',
+      HARM_CATEGORY_SEXUALLY_EXPLICIT: 'محتوى جنسي صريح',
+      HARM_CATEGORY_DANGEROUS_CONTENT: 'محتوى خطير',
+    },
+    safetyThresholds: {
+      DEFAULT: 'افتراضي',
+      BLOCK_NONE: 'بدون حجب',
+      BLOCK_ONLY_HIGH: 'حجب العالي فقط',
+      BLOCK_MEDIUM_AND_ABOVE: 'حجب المتوسط فما فوق',
+      BLOCK_LOW_AND_ABOVE: 'حجب المنخفض فما فوق',
+    },
+    chatBehavior: 'سلوك المحادثة',
+    streamResponses: 'بث الردود مباشرةً (Streaming)',
+    enterToSend: 'إرسال الرسالة بزر Enter',
     showTimestamps: 'إظهار توقيت الرسائل',
-    resetDefaults: 'استعادة الافتراضي',
+    resetControls: 'استعادة الإعدادات الافتراضية',
+  },
+  settings: {
+    title: 'الإعدادات',
+    subtitle: 'مفتاح Gemini API، اللغة، المظهر، والإشعارات.',
+    apiKeySection: 'مفتاح Gemini API',
+    apiKeySubtitle: 'يتم قبول أي صيغة مفتاح (بما فيها AQ.) ويُتحقّق منه مباشرةً عبر Gemini API.',
+    apiKeyPrivacyNote:
+      'خصوصية كاملة: المفتاح محفوظ على جهازك فقط، ويُرسل في ترويسة x-goog-api-key، ولا يُكتب أبداً في الكود أو السجلات.',
+    apiKeyLabel: 'مفتاح Gemini',
+    apiKeyPlaceholder: 'الصق مفتاح Gemini هنا (مثال: AIza... أو AQ....)',
+    getApiKeyLink: 'احصل على مفتاح من Google AI Studio',
+    saveKey: 'حفظ المفتاح',
+    saved: 'تم الحفظ',
+    testKey: 'اختبار المفتاح',
+    testing: 'جاري الاختبار...',
+    deleteKey: 'حذف المفتاح',
+    showKey: 'إظهار المفتاح',
+    hideKey: 'إخفاء المفتاح',
+    statusValid: (count) => `المفتاح صالح ✓ — تم تحميل ${count} موديل من Gemini API`,
+    statusUntested: 'محفوظ على جهازك — اضغط "اختبار المفتاح" للتحقق وتحميل الموديلات.',
+    statusMissing: 'لم يتم إضافة مفتاح Gemini بعد.',
+    realErrorLabel: 'الخطأ الحقيقي من API:',
+    appearanceSection: 'اللغة والمظهر',
+    language: 'لغة الواجهة',
+    arabic: 'العربية',
+    english: 'English',
+    theme: 'المظهر',
+    darkTheme: 'داكن',
+    lightTheme: 'فاتح',
+    notificationsSection: 'الإشعارات',
+    notificationsNativeDesc:
+      'يوصلك إشعار محلي عندما ينتهي رد الذكاء الاصطناعي والتطبيق في الخلفية.',
+    notificationsWebDesc:
+      'الإشعارات المحلية الأصلية تشتغل تلقائياً داخل تطبيق Capacitor Android.',
+    notificationsNativeBadge: 'Capacitor Android مفعّل',
+    notificationsWebBadge: 'وضع المتصفح',
+    testNotification: 'Test notification',
+    sending: 'جاري الإرسال...',
+    aboutSection: 'حول التطبيق',
+    versionLabel: 'الإصدار الحالي',
+    viewWhatsNew: 'عرض سجل التحديثات',
+    remainingStagesNote: 'المرحلة 1 مكتملة (الميزات 1–4 + صفحة المفتاح).',
   },
 };
 
-const fr: TranslationBundle = {
+const en: TranslationBundle = {
+  appName: 'CHIKHA AI',
+  appTagline: 'A simpler, faster AI workspace',
   nav: {
     chat: 'Chat',
-    preview: 'Aperçu',
-    files: 'Fichiers',
-    code: 'Code',
-    settings: 'Paramètres',
-    whatsNew: 'Nouveautés',
+    history: 'History',
+    controls: 'Controls',
+    settings: 'Settings',
+    whatsNew: "What's New",
   },
   chat: {
-    newChat: 'Nouveau chat',
-    history: 'Historique',
-    clearChat: 'Effacer',
-    confirmClear: 'Confirmer',
-    cancel: 'Annuler',
-    placeholder: 'Demandez à CHIKHA AI, collez du code ou joignez des fichiers...',
-    send: 'Envoyer',
-    stop: 'Arrêter',
-    attach: 'Joindre',
-    copy: 'Copier',
-    copied: 'Copié',
-    regenerate: 'Régénérer',
-    retry: 'Réessayer',
-    thinking: 'Génération en cours...',
-    emptyTitle: 'CHIKHA AI STUDIO 2027',
-    emptySubtitle: 'Démarrez une discussion, joignez des images ou créez des aperçus web en direct.',
-    searchHistory: 'Rechercher...',
-    noHistory: 'Aucune conversation.',
-    clearAllHistory: 'Tout effacer',
-    openCode: 'Ouvrir dans Code',
-    openPreview: 'Aperçu',
+    newChat: 'New Chat',
+    history: 'History',
+    placeholder: 'Type your message (English, Arabic, or Tunisian Darija)...',
+    send: 'Send',
+    stop: 'Stop',
+    copy: 'Copy',
+    copied: 'Copied',
+    regenerate: 'Regenerate',
+    retry: 'Retry',
+    edit: 'Edit',
+    saveAndSend: 'Save & Send',
+    cancel: 'Cancel',
+    edited: 'edited',
+    thinking: 'Generating reply...',
+    emptyTitle: 'Welcome to CHIKHA AI',
+    emptySubtitle:
+      'Your fast, simple AI workspace. Write in English, Arabic, or Tunisian Darija.',
+    missingKeyTitle: 'Add your Gemini API key first',
+    missingKeyBody:
+      'Your key stays only on this device and is sent via the x-goog-api-key header. Any key format is accepted (including AQ.).',
+    addKeyCta: 'Open Settings',
+    missingModelTitle: 'Select a runtime model',
+    missingModelBody:
+      'Available models are fetched live from the Gemini API with no hardcoded names.',
+    loadModelsCta: 'Load Models',
+    realErrorLabel: 'Real API error:',
+    quickPrompts: [
+      {
+        title: 'Chat in Tunisian Darija',
+        prompt: 'عسلامة! جاوبني بالدارجة التونسية واعطيني 3 نصائح باش ننظّم نهاري.',
+      },
+      {
+        title: 'Write TypeScript code',
+        prompt: 'Write a clean TypeScript retry helper with exponential backoff and a short usage example.',
+      },
+      {
+        title: 'Explain streaming',
+        prompt: 'Explain simply how SSE streaming works in AI chat apps.',
+      },
+    ],
   },
-  preview: {
-    title: 'Aperçu en direct',
-    mobile: 'Mobile',
-    tablet: 'Tablette',
-    desktop: 'Bureau',
-    refresh: 'Actualiser',
-    editCode: 'Éditer le code',
-    emptyNote: 'Le code HTML/CSS/SVG généré dans le Chat ou édité dans Code s’affiche ici.',
+  history: {
+    title: 'Chat History',
+    newChat: 'New Chat',
+    searchPlaceholder: 'Search titles and messages...',
+    empty: 'No conversations yet. Start your first chat!',
+    noResults: 'No conversations match your search.',
+    rename: 'Rename',
+    saveName: 'Save',
+    delete: 'Delete',
+    exportChat: 'Export',
+    exportMd: 'Markdown',
+    exportJson: 'JSON',
+    exportAll: 'Export All (JSON)',
+    clearAll: 'Clear All',
+    confirmClearAll: 'Confirm Clear',
+    cancel: 'Cancel',
+    messagesCount: (n) => (n === 0 ? 'Empty' : n === 1 ? '1 message' : `${n} messages`),
+    defaultTitle: 'New Chat',
   },
-  files: {
-    title: 'Fichiers du Studio',
-    upload: 'Importer',
-    newFile: 'Nouveau fichier',
-    search: 'Rechercher des fichiers...',
-    all: 'Tous',
-    images: 'Images',
-    code: 'Code',
-    docs: 'Documents',
-    empty: 'Aucun fichier pour le moment. Importez des images ou enregistrez du code.',
-    attachToChat: 'Joindre au Chat',
-    openInCode: 'Ouvrir dans Code',
-    download: 'Télécharger',
-    delete: 'Supprimer',
+  models: {
+    pickerLabel: 'Model',
+    noModelSelected: 'Select model',
+    searchPlaceholder: 'Search loaded models...',
+    refresh: 'Refresh list',
+    loading: 'Loading models from API...',
+    emptyNeedKey: 'Add your Gemini API key in Settings to load available models.',
+    emptyNoModels: 'No models supporting generateContent were returned for this key.',
+    inputLimit: 'In',
+    outputLimit: 'Out',
+    loadedCount: (n) => `${n} models available`,
   },
-  code: {
-    title: 'Éditeur de Code',
-    newSnippet: 'Nouveau',
-    copy: 'Copier',
-    saveToFiles: 'Enregistrer',
-    saved: 'Enregistré',
-    sendToPreview: 'Aperçu',
-    askAi: 'Analyser avec l’IA',
-    download: 'Télécharger',
-    empty: 'Écrivez du code ici ou ouvrez un bloc depuis le Chat.',
-  },
-  settings: {
-    title: 'Paramètres',
-    language: 'Langue',
-    theme: 'Thème',
-    aiPreferences: 'Préférences IA',
-    chatPreferences: 'Préférences Chat',
-    about: 'À propos de CHIKHA AI',
-    version: 'Version',
-    model: 'Modèle IA',
-    reasoningDepth: 'Niveau de réflexion',
-    systemPrompt: 'Instructions système',
-    streamResponses: 'Diffusion en continu',
-    enterToSend: 'Entrée pour envoyer',
-    autoExtractCode: 'Sauvegarder le code généré',
-    showTimestamps: 'Afficher l’heure',
-    resetDefaults: 'Réinitialiser',
-  },
-};
-
-const es: TranslationBundle = {
-  nav: {
-    chat: 'Chat',
-    preview: 'Vista previa',
-    files: 'Archivos',
-    code: 'Código',
-    settings: 'Ajustes',
-    whatsNew: 'Novedades',
-  },
-  chat: {
-    newChat: 'Nuevo chat',
-    history: 'Historial',
-    clearChat: 'Limpiar',
-    confirmClear: 'Confirmar',
-    cancel: 'Cancelar',
-    placeholder: 'Pregunta a CHIKHA AI, pega código o adjunta archivos...',
-    send: 'Enviar',
-    stop: 'Detener',
-    attach: 'Adjuntar',
-    copy: 'Copiar',
-    copied: 'Copiado',
-    regenerate: 'Regenerar',
-    retry: 'Reintentar',
-    thinking: 'Generando respuesta...',
-    emptyTitle: 'CHIKHA AI STUDIO 2027',
-    emptySubtitle: 'Inicia una conversación, adjunta imágenes o genera vistas previas y código en vivo.',
-    searchHistory: 'Buscar conversaciones...',
-    noHistory: 'Sin conversaciones aún.',
-    clearAllHistory: 'Borrar todo',
-    openCode: 'Abrir en Código',
-    openPreview: 'Vista previa',
-  },
-  preview: {
-    title: 'Vista previa en vivo',
-    mobile: 'Móvil',
-    tablet: 'Tableta',
-    desktop: 'Escritorio',
-    refresh: 'Actualizar',
-    editCode: 'Editar código',
-    emptyNote: 'El código HTML/CSS/SVG del Chat o del editor de Código se renderiza aquí.',
-  },
-  files: {
-    title: 'Archivos del Estudio',
-    upload: 'Subir archivos',
-    newFile: 'Nuevo archivo',
-    search: 'Buscar archivos...',
-    all: 'Todos',
-    images: 'Imágenes',
-    code: 'Código',
-    docs: 'Documentos',
-    empty: 'No hay archivos aún. Sube imágenes, documentos o guarda código desde el Chat.',
-    attachToChat: 'Adjuntar al Chat',
-    openInCode: 'Abrir en Código',
-    download: 'Descargar',
-    delete: 'Eliminar',
-  },
-  code: {
-    title: 'Espacio de Código',
-    newSnippet: 'Nuevo',
-    copy: 'Copiar',
-    saveToFiles: 'Guardar',
-    saved: 'Guardado',
-    sendToPreview: 'Vista previa',
-    askAi: 'Revisar con IA',
-    download: 'Descargar',
-    empty: 'Escribe código aquí o abre cualquier bloque desde el Chat.',
+  controls: {
+    title: 'Controls & Model',
+    subtitle: 'Live runtime models from Gemini API plus generation and safety controls.',
+    modelSection: 'Active Model (Runtime)',
+    systemInstruction: 'System Instructions',
+    systemInstructionHint:
+      'The assistant automatically replies in the user’s language (including Tunisian Darija). Add extra instructions here.',
+    systemInstructionPlaceholder: 'Example: Be concise and answer step by step...',
+    clearSystemInstruction: 'Clear',
+    parametersSection: 'Generation Parameters',
+    temperature: 'Temperature',
+    temperatureDefault: 'Model default',
+    temperatureCustom: 'Custom value',
+    temperatureHint: 'Lower values produce more focused answers; higher values add creativity.',
+    maxOutputTokens: 'Max Output Tokens',
+    maxTokensDefault: 'Model default',
+    maxTokensCustom: 'Custom value',
+    maxTokensHint: 'Keep on model default to avoid unexpectedly short or rejected replies.',
+    safetySection: 'Safety Settings',
+    safetyHint: 'Choose a block threshold per category or leave on model default.',
+    safetyCategories: {
+      HARM_CATEGORY_HARASSMENT: 'Harassment',
+      HARM_CATEGORY_HATE_SPEECH: 'Hate Speech',
+      HARM_CATEGORY_SEXUALLY_EXPLICIT: 'Sexually Explicit',
+      HARM_CATEGORY_DANGEROUS_CONTENT: 'Dangerous Content',
+    },
+    safetyThresholds: {
+      DEFAULT: 'Default',
+      BLOCK_NONE: 'Block none',
+      BLOCK_ONLY_HIGH: 'Block only high',
+      BLOCK_MEDIUM_AND_ABOVE: 'Block medium & above',
+      BLOCK_LOW_AND_ABOVE: 'Block low & above',
+    },
+    chatBehavior: 'Chat Behavior',
+    streamResponses: 'Stream responses live',
+    enterToSend: 'Press Enter to send',
+    showTimestamps: 'Show message timestamps',
+    resetControls: 'Reset defaults',
   },
   settings: {
-    title: 'Ajustes del Estudio',
-    language: 'Idioma',
-    theme: 'Tema',
-    aiPreferences: 'Preferencias de IA',
-    chatPreferences: 'Preferencias de Chat',
-    about: 'Acerca de CHIKHA AI',
-    version: 'Versión',
-    model: 'Modelo de IA',
-    reasoningDepth: 'Profundidad de análisis',
-    systemPrompt: 'Instrucciones del sistema',
-    streamResponses: 'Respuestas en tiempo real',
-    enterToSend: 'Enviar con Enter',
-    autoExtractCode: 'Guardar bloques de código',
-    showTimestamps: 'Mostrar marcas de tiempo',
-    resetDefaults: 'Restablecer',
+    title: 'Settings',
+    subtitle: 'Gemini API key, language, theme, and notifications.',
+    apiKeySection: 'Gemini API Key',
+    apiKeySubtitle: 'Accepts any key format (including AQ.) and validates solely via the Gemini API.',
+    apiKeyPrivacyNote:
+      'Private by design: saved only on your device, sent in the x-goog-api-key header, never hardcoded or logged.',
+    apiKeyLabel: 'Gemini Key',
+    apiKeyPlaceholder: 'Paste your Gemini key (e.g., AIza... or AQ....)',
+    getApiKeyLink: 'Get a key from Google AI Studio',
+    saveKey: 'Save Key',
+    saved: 'Saved',
+    testKey: 'Test Key',
+    testing: 'Testing...',
+    deleteKey: 'Delete Key',
+    showKey: 'Show key',
+    hideKey: 'Hide key',
+    statusValid: (count) => `Key valid ✓ — loaded ${count} models from Gemini API`,
+    statusUntested: 'Saved on device — click Test Key to verify and load models.',
+    statusMissing: 'No Gemini API key added yet.',
+    realErrorLabel: 'Real API error:',
+    appearanceSection: 'Language & Theme',
+    language: 'Interface Language',
+    arabic: 'العربية',
+    english: 'English',
+    theme: 'Theme',
+    darkTheme: 'Dark',
+    lightTheme: 'Light',
+    notificationsSection: 'Notifications',
+    notificationsNativeDesc:
+      'Receive a local alert when an AI reply finishes while the app is in the background.',
+    notificationsWebDesc:
+      'Native local notifications activate automatically inside the Capacitor Android app.',
+    notificationsNativeBadge: 'Capacitor Android Active',
+    notificationsWebBadge: 'Web Browser Mode',
+    testNotification: 'Test notification',
+    sending: 'Sending...',
+    aboutSection: 'About',
+    versionLabel: 'Current Version',
+    viewWhatsNew: "View What's New",
+    remainingStagesNote: 'Stage 1 ready (Features 1–4 + API Key page).',
   },
 };
 
 export const TRANSLATIONS: Record<LanguageCode, TranslationBundle> = {
-  en,
   ar,
-  fr,
-  es,
+  en,
 };

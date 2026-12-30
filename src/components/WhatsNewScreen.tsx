@@ -21,7 +21,6 @@ interface WhatsNewScreenProps {
   onCheckForUpdate?: () => void;
   hasPwaUpdate?: boolean;
   onApplyPwaUpdate?: () => void;
-  t: TranslationBundle;
 }
 
 type FilterCategory = 'all' | 'added' | 'changed' | 'removed';
@@ -31,7 +30,6 @@ export const WhatsNewScreen: React.FC<WhatsNewScreenProps> = ({
   onCheckForUpdate,
   hasPwaUpdate,
   onApplyPwaUpdate,
-  t,
 }) => {
   const [filter, setFilter] = useState<FilterCategory>('all');
   const [checkingUpdate, setCheckingUpdate] = useState(false);

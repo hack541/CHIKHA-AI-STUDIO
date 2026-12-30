@@ -9,14 +9,61 @@ export interface VersionRelease {
   removed: string[];
 }
 
-export const CURRENT_APP_VERSION = 'v2.4.2';
+export const CURRENT_APP_VERSION = 'v2.6.0';
 
 export const CHANGELOG_DATA: VersionRelease[] = [
+  {
+    version: 'v2.6.0',
+    codename: 'Multi-Provider AI Router',
+    date: 'December 2026',
+    isCurrent: true,
+    summary:
+      'Added a silent multi-provider AI router where unlimited user APIs (Gemini, Groq, OpenRouter, Mistral, and any OpenAI-compatible endpoint) cooperate behind one unified assistant with failover, shared project memory, seamless mid-stream continuation, and zero-logging security.',
+    added: [
+      'API Manager in Settings to add, edit, delete, enable, reorder, and test unlimited APIs with live runtime model loading and strength tags.',
+      'Smart local request classification routing tasks by strength (code, reasoning, vision, long context, fast chat) and priority.',
+      'Resilient failover: 429 cooldown with Retry-After countdown, single retry with backoff for timeout/5xx, 401/403 Settings-only invalidation, context-too-long compaction, and strict no-loop guard.',
+      'Shared Project Memory (current task, decisions, auto-updated progress, rolling summary, and relevant project files) sent on every turn.',
+      'Mid-stream break continuation that stitches partial replies cleanly including open Markdown code fences.',
+      'Per-API concurrency request queue, calm all-APIs-unavailable Arabic/English countdown notice with automatic retry, and a "Simulate quota exceeded" button for live failover testing.',
+      'Private Router Log strictly inside Settings (no provider names, model badges, or switch notices in the chat).',
+      'Quota-friendly auto-ranking: max 3 short known-answer questions per category (no AI judges), lazy on first category use when 2+ APIs compete, strict output token caps, cached until model changes, and refined from real usage.',
+    ],
+    changed: [
+      'Chat header and assistant bubbles now hide model and provider names so the experience stays one cohesive assistant.',
+      'Existing Stage 1 Gemini key automatically migrates into the router as "Gemini Primary".',
+      'Added SSRF protection and zero-logging multi-provider proxy routes (/api/router/models, /api/router/test, /api/router/chat).',
+    ],
+    removed: [
+      'Single-provider limitation and model badges inside chat messages.',
+    ],
+  },
+  {
+    version: 'v2.5.0',
+    codename: 'Stage 1 — CHIKHA AI Core',
+    date: 'December 2026',
+    summary:
+      'Focused Arabic-first (RTL) AI workspace powered by the official @google/genai SDK with runtime model discovery, format-agnostic Gemini key validation via x-goog-api-key, full chat editing, history management, and generation/safety controls.',
+    added: [
+      'Arabic (RTL) default interface with English switch and cohesive dark/light themes.',
+      'Edit any sent user message inline and regenerate the conversation branch from that point.',
+      'History search, inline rename, delete, single-chat export (Markdown & JSON), and full history export (JSON).',
+      'Dynamic runtime Gemini model picker loading live models from the API with zero hardcoded names.',
+      'Controls screen with system instructions, temperature (default or custom), max output tokens, and all 4 safety categories.',
+      'Real API error display paired with clear Arabic and English explanations (invalid key, quota, network, safety, model errors).',
+    ],
+    changed: [
+      'Gemini API key now accepts any format (including AQ.), validates strictly by calling the API, and is sent via the x-goog-api-key header.',
+      'Chat composer simplified to working controls only (removed browser speech-to-text mic that failed in WebView).',
+    ],
+    removed: [
+      'Hardcoded model lists and legacy multi-provider UI clutter.',
+    ],
+  },
   {
     version: 'v2.4.2',
     codename: 'Native Android Notifications',
     date: 'December 2026',
-    isCurrent: true,
     summary:
       'Added Capacitor 8 LocalNotifications integration for Android WebView while keeping the web version seamless, plus tighter header title truncation on narrow phones.',
     added: [
