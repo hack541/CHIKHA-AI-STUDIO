@@ -1,0 +1,6 @@
+{
+  "name": "CHIKHA AI STUDIO 2027",
+  "description": "CHIKHA AI STUDIO 2027 — Mobile-first futuristic AI workspace with streaming chat, live preview, code editor, file manager, and customizable AI preferences.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

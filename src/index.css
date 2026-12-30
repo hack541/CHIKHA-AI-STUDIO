@@ -1,0 +1,124 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --chikha-bg-main: #08060D;
+  --chikha-bg-secondary: #100D18;
+  --chikha-bg-card: #171222;
+  --chikha-bg-card-hover: #1E172C;
+  --chikha-border: rgba(160, 32, 240, 0.2);
+  --chikha-border-strong: rgba(240, 45, 171, 0.4);
+  --chikha-text-primary: #FFFFFF;
+  --chikha-text-secondary: #A9A0B8;
+  --chikha-text-muted: #706585;
+  --chikha-purple: #A020F0;
+  --chikha-purple-bright: #B545FF;
+  --chikha-magenta: #F02DAB;
+  --chikha-magenta-glow: rgba(240, 45, 171, 0.28);
+}
+
+html.theme-midnight {
+  --chikha-bg-main: #040308;
+  --chikha-bg-secondary: #0B0812;
+  --chikha-bg-card: #120E1D;
+  --chikha-bg-card-hover: #181326;
+  --chikha-border: rgba(160, 32, 240, 0.24);
+  --chikha-border-strong: rgba(240, 45, 171, 0.48);
+  --chikha-text-primary: #FFFFFF;
+  --chikha-text-secondary: #C8BED9;
+  --chikha-text-muted: #8C80A3;
+}
+
+html.theme-daylight {
+  --chikha-bg-main: #F7F5FB;
+  --chikha-bg-secondary: #EFEBF6;
+  --chikha-bg-card: #FFFFFF;
+  --chikha-bg-card-hover: #F5F0FC;
+  --chikha-border: rgba(126, 34, 206, 0.16);
+  --chikha-border-strong: rgba(219, 39, 119, 0.38);
+  --chikha-text-primary: #140E21;
+  --chikha-text-secondary: #4B3E66;
+  --chikha-text-muted: #75678F;
+}
+
+@layer base {
+  body {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--chikha-bg-main);
+    color: var(--chikha-text-primary);
+    overflow-x: hidden;
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: 'Outfit', sans-serif;
+    text-wrap: balance;
+  }
+
+  code, pre, .font-mono {
+    font-family: 'JetBrains Mono', monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Glass & Neon effects */
+.chikha-glass {
+  background: rgba(19, 14, 31, 0.85);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(160, 32, 240, 0.22);
+}
+
+.chikha-glass-card {
+  background: rgba(23, 18, 34, 0.8);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(160, 32, 240, 0.2);
+}
+
+.chikha-glow-pill {
+  box-shadow: 0 0 15px rgba(240, 45, 171, 0.35);
+}
+
+@keyframes neon-pulse {
+  0%, 100% {
+    box-shadow: 0 0 25px rgba(240, 45, 171, 0.22), 0 0 50px rgba(160, 32, 240, 0.12);
+  }
+  50% {
+    box-shadow: 0 0 35px rgba(240, 45, 171, 0.42), 0 0 70px rgba(160, 32, 240, 0.24);
+  }
+}
+
+.animate-neon-pulse {
+  animation: neon-pulse 3.5s ease-in-out infinite;
+}
+
+/* Custom sleek scrollbars for studio panels */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(160, 32, 240, 0.3);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(240, 45, 171, 0.5);
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
