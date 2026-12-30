@@ -1,7 +1,11 @@
 import {
   ApiErrorInfo,
   ApiStrength,
+  ChatAttachment,
   ChatMessage,
+  CodeExecutionStep,
+  GroundingSource,
+  InputModality,
   ProjectFileEntry,
   RequestClassification,
   RouterApiEntry,
@@ -11,7 +15,9 @@ import {
   RuntimeGeminiModel,
   SAFETY_CATEGORIES,
   SharedProjectMemory,
+  StructuredJsonStatus,
   StudioSettings,
+  ToolCapability,
 } from '../types/studio';
 import { createId } from './storageService';
 import {
@@ -21,6 +27,13 @@ import {
   needsLazyBenchmark,
   runLazyCategoryBenchmark,
 } from './autoRankService';
+import {
+  apiSupportsRequiredTools,
+  checkToolCombination,
+  getActiveToolList,
+  validateJsonOutput,
+  validateJsonSchemaString,
+} from './toolsService';
 
 export const PROVIDER_PRESETS: Record<
   RouterProviderType,
@@ -164,14 +177,66 @@ export function getCooldownRemainingSec(api: RouterApiEntry, now = Date.now()): 
   return Math.max(0, Math.ceil((api.cooldownUntil - now) / 1000));
 }
 
+export function getApiSupportedInputs(api: RouterApiEntry): InputModality[] {
+  if (Array.isArray(api.supportedInputs) && api.supportedInputs.length > 0) {
+    return api.supportedInputs;
+  }
+  const modelMeta = api.cachedModels?.find((m) => m.id === api.model);
+  if (modelMeta && Array.isArray(modelMeta.inputModalities) && modelMeta.inputModalities.length > 0) {
+    return modelMeta.inputModalities;
+  }
+  if (api.provider === 'gemini') {
+    return ['text', 'image', 'pdf', 'audio'];
+  }
+  const mods: InputModality[] = ['text'];
+  if (api.strengths.includes('vision')) {
+    mods.push('image');
+  }
+  return mods;
+}
+
+export function apiSupportsRequiredInputs(
+  api: RouterApiEntry,
+  requiredInputs: Array<'image' | 'pdf' | 'audio'>,
+): boolean {
+  if (!requiredInputs || requiredInputs.length === 0) return true;
+  const supported = getApiSupportedInputs(api);
+  return requiredInputs.every((req) => supported.includes(req));
+}
+
 export function classifyRequest(
   prompt: string,
   history: ChatMessage[],
-  hasImages = false,
+  hasImagesFlag = false,
+  requiredTools: ToolCapability[] = [],
 ): RequestClassification {
-  const lower = (prompt || '').toLowerCase();
   const totalHistoryChars = history.reduce((acc, m) => acc + (m.content?.length || 0), 0);
   const estimatedTokens = estimateTokens(`${prompt} `.repeat(1)) + Math.ceil(totalHistoryChars / 3.5);
+
+  const latestMsg = history[history.length - 1];
+  const latestAtts = latestMsg?.attachments || [];
+  // Only require binary modality routing for attachments that still have binary payload to send
+  const activeBinaryAtts = history.flatMap((m, idx) => {
+    const isRecent = idx >= Math.max(0, history.length - 4);
+    if (!isRecent || !m.attachments) return [];
+    return m.attachments.filter((a) => Boolean(a.dataBase64));
+  });
+
+  const hasImages =
+    hasImagesFlag ||
+    latestAtts.some((a) => a.kind === 'image' && Boolean(a.dataBase64)) ||
+    activeBinaryAtts.some((a) => a.kind === 'image');
+  const hasPdf =
+    latestAtts.some((a) => a.kind === 'pdf' && Boolean(a.dataBase64)) ||
+    activeBinaryAtts.some((a) => a.kind === 'pdf');
+  const hasAudio =
+    latestAtts.some((a) => a.kind === 'audio' && Boolean(a.dataBase64)) ||
+    activeBinaryAtts.some((a) => a.kind === 'audio');
+
+  const requiredInputs: Array<'image' | 'pdf' | 'audio'> = [];
+  if (hasImages) requiredInputs.push('image');
+  if (hasPdf) requiredInputs.push('pdf');
+  if (hasAudio) requiredInputs.push('audio');
 
   const hasCode =
     /```|`[^`]+`|\b(function|const|let|var|class|import|export|async|await|def |select |insert |html|css|typescript|javascript|python|react|node\.js|express|api|bug|debug|refactor|error|stack trace|sql)\b/i.test(
@@ -183,7 +248,7 @@ export function classifyRequest(
       prompt,
     ) || /(فسّر|فسر|اشرح|قارن|حلّل|تحليل|خوارزمية|علاش|كيفاش|استراتيجية)/.test(prompt);
 
-  const isLong = estimatedTokens >= LONG_CONTEXT_TOKEN_THRESHOLD;
+  const isLong = estimatedTokens >= LONG_CONTEXT_TOKEN_THRESHOLD || hasPdf;
 
   const strengths: ApiStrength[] = [];
   if (hasImages) strengths.push('vision');
@@ -198,6 +263,10 @@ export function classifyRequest(
     estimatedTokens,
     hasCode,
     hasImages,
+    hasPdf,
+    hasAudio,
+    requiredInputs,
+    requiredTools,
     isLong,
   };
 }
@@ -243,10 +312,16 @@ export function buildSharedMemoryPayload(params: {
   partialContinuation?: string;
 }): {
   systemInstruction: string;
-  messages: Array<{ role: 'user' | 'assistant'; content: string }>;
+  messages: Array<{
+    role: 'user' | 'assistant';
+    content: string;
+    attachments?: Array<Pick<ChatAttachment, 'kind' | 'name' | 'mimeType' | 'dataBase64' | 'textContent'>>;
+  }>;
 } {
   const { memory, history, userSystemInstruction, compacted, partialContinuation } = params;
-  const cleanHistory = history.filter((m) => !m.isError && m.content?.trim());
+  const cleanHistory = history.filter(
+    (m) => !m.isError && (m.content?.trim() || (m.attachments && m.attachments.length > 0)),
+  );
   const latestPrompt = cleanHistory[cleanHistory.length - 1]?.content || '';
 
   const systemParts: string[] = [SHARED_STYLE_PROMPT];
@@ -293,10 +368,49 @@ export function buildSharedMemoryPayload(params: {
     windowed = windowed.slice(1);
   }
 
-  const mappedMessages: Array<{ role: 'user' | 'assistant'; content: string }> = windowed.map((m) => ({
-    role: m.role,
-    content: m.content,
-  }));
+  const mappedMessages: Array<{
+    role: 'user' | 'assistant';
+    content: string;
+    attachments?: Array<Pick<ChatAttachment, 'kind' | 'name' | 'mimeType' | 'dataBase64' | 'textContent'>>;
+  }> = windowed.map((m, idx) => {
+    const keepBinary = idx >= Math.max(0, windowed.length - 4) && !compacted;
+    const wireAttachments = m.attachments
+      ?.map((att) => {
+        if (att.kind === 'text' && att.textContent) {
+          return {
+            kind: att.kind,
+            name: att.name,
+            mimeType: att.mimeType,
+            textContent: att.textContent,
+          };
+        }
+        if (keepBinary && att.dataBase64) {
+          return {
+            kind: att.kind,
+            name: att.name,
+            mimeType: att.mimeType,
+            dataBase64: att.dataBase64,
+          };
+        }
+        return null;
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+    const droppedNames = (m.attachments || [])
+      .filter((att) => att.kind !== 'text' && (!keepBinary || !att.dataBase64))
+      .map((att) => att.name);
+
+    let content = m.content || '';
+    if (droppedNames.length > 0 && !content.includes(droppedNames[0])) {
+      content = `${content}${content ? '\n' : ''}[Previously attached: ${droppedNames.join(', ')}]`;
+    }
+
+    return {
+      role: m.role,
+      content,
+      ...(wireAttachments && wireAttachments.length > 0 ? { attachments: wireAttachments } : {}),
+    };
+  });
 
   // If continuing a broken stream, append exact non-repeating continuation turn
   if (partialContinuation && partialContinuation.length > 0) {
@@ -389,6 +503,8 @@ export function sortCandidateApis(
   const ready = apis.filter((api) => {
     if (!api.enabled || !api.key.trim() || !api.model.trim()) return false;
     if (triedIds.has(api.id)) return false;
+    if (!apiSupportsRequiredInputs(api, classification.requiredInputs)) return false;
+    if (!apiSupportsRequiredTools(api, classification.requiredTools)) return false;
     return getEffectiveApiStatus(api, now) === 'ready';
   });
 
@@ -547,12 +663,24 @@ function makeAttemptError(
 async function callSingleApi(params: {
   api: RouterApiEntry;
   systemInstruction: string;
-  messages: Array<{ role: 'user' | 'assistant'; content: string }>;
+  messages: Array<{
+    role: 'user' | 'assistant';
+    content: string;
+    attachments?: Array<Pick<ChatAttachment, 'kind' | 'name' | 'mimeType' | 'dataBase64' | 'textContent'>>;
+  }>;
   settings: StudioSettings;
+  toolsPayload?: {
+    googleSearch: boolean;
+    codeExecution: boolean;
+    structuredJson: boolean;
+    jsonSchema?: Record<string, unknown> | null;
+  };
   parentSignal?: AbortSignal;
   onChunk: (chunk: string) => void;
+  onSources?: (sources: GroundingSource[]) => void;
+  onCodeExec?: (step: CodeExecutionStep) => void;
 }): Promise<string> {
-  const { api, systemInstruction, messages, settings, parentSignal, onChunk } = params;
+  const { api, systemInstruction, messages, settings, toolsPayload, parentSignal, onChunk, onSources, onCodeExec } = params;
 
   const controller = new AbortController();
   let timedOut = false;
@@ -594,6 +722,7 @@ async function callSingleApi(params: {
         temperature: settings.useCustomTemperature ? settings.temperature : null,
         maxOutputTokens: settings.useCustomMaxTokens ? settings.maxOutputTokens : null,
         safetySettings,
+        ...(toolsPayload ? { tools: toolsPayload } : {}),
         stream: settings.streamResponses,
       }),
     });
@@ -619,12 +748,22 @@ async function callSingleApi(params: {
     }
 
     if (!settings.streamResponses) {
-      const data = (await response.json()) as { text?: string };
+      const data = (await response.json()) as {
+        text?: string;
+        sources?: GroundingSource[];
+        codeExecutions?: CodeExecutionStep[];
+      };
       const text = String(data?.text || '');
-      if (!text) {
+      if (Array.isArray(data.sources) && data.sources.length > 0) {
+        onSources?.(data.sources);
+      }
+      if (Array.isArray(data.codeExecutions) && data.codeExecutions.length > 0) {
+        for (const step of data.codeExecutions) onCodeExec?.(step);
+      }
+      if (!text && !(data.codeExecutions && data.codeExecutions.length > 0)) {
         throw makeAttemptError('EMPTY_RESPONSE', 502, 'Empty response from provider', false);
       }
-      onChunk(text);
+      if (text) onChunk(text);
       return text;
     }
 
@@ -653,6 +792,8 @@ async function callSingleApi(params: {
         let event: {
           type: string;
           text?: string;
+          sources?: GroundingSource[];
+          step?: CodeExecutionStep;
           code?: string;
           status?: number;
           rawError?: string;
@@ -674,6 +815,15 @@ async function callSingleApi(params: {
           );
         }
 
+        if (event.type === 'sources' && Array.isArray(event.sources) && event.sources.length > 0) {
+          onSources?.(event.sources);
+        }
+
+        if (event.type === 'code_exec' && event.step) {
+          emittedAny = true;
+          onCodeExec?.(event.step);
+        }
+
         if (event.type === 'delta' && event.text) {
           emittedAny = true;
           fullText += event.text;
@@ -682,7 +832,7 @@ async function callSingleApi(params: {
       }
     }
 
-    if (!fullText) {
+    if (!fullText && !emittedAny) {
       throw makeAttemptError('EMPTY_RESPONSE', 502, 'Stream ended with no content', false);
     }
 
@@ -719,6 +869,11 @@ export interface ExecuteRoutedChatParams {
   hasImages?: boolean;
   signal?: AbortSignal;
   onUpdateText: (fullText: string) => void;
+  onUpdateMeta?: (meta: {
+    groundingSources?: GroundingSource[];
+    codeExecutions?: CodeExecutionStep[];
+    jsonOutput?: StructuredJsonStatus;
+  }) => void;
   onUpdateApi: (apiId: string, patch: Partial<RouterApiEntry>) => void;
   onLog: (entry: RouterLogEntry) => void;
 }
@@ -726,6 +881,9 @@ export interface ExecuteRoutedChatParams {
 export interface ExecuteRoutedChatResult {
   ok: boolean;
   text: string;
+  groundingSources?: GroundingSource[];
+  codeExecutions?: CodeExecutionStep[];
+  jsonOutput?: StructuredJsonStatus;
   allUnavailable?: boolean;
   earliestRetryAt?: number;
   error?: ApiErrorInfo;
@@ -740,6 +898,7 @@ export async function executeRoutedChat({
   hasImages = false,
   signal,
   onUpdateText,
+  onUpdateMeta,
   onUpdateApi,
   onLog,
 }: ExecuteRoutedChatParams): Promise<ExecuteRoutedChatResult> {
@@ -762,12 +921,59 @@ export async function executeRoutedChat({
     });
   };
 
+  // Validate Stage 3 Tools toggles before routing
+  const activeTools = getActiveToolList(settings.tools);
+  const comboCheck = checkToolCombination(settings.tools);
+  if (!comboCheck.valid) {
+    return {
+      ok: false,
+      text: '',
+      error: {
+        code: 'INVALID_TOOL_COMBINATION',
+        messageAr: comboCheck.messageAr || 'تركيبة أدوات غير مسموح بها.',
+        messageEn: comboCheck.messageEn || 'Invalid tool combination.',
+        rawError: 'Incompatible tool combination',
+      },
+    };
+  }
+
+  let validatedSchema: Record<string, unknown> | undefined;
+  if (settings.tools?.structuredJson) {
+    const schemaCheck = validateJsonSchemaString(settings.tools.jsonSchema);
+    if (!schemaCheck.valid) {
+      return {
+        ok: false,
+        text: '',
+        error: {
+          code: 'INVALID_JSON_SCHEMA',
+          messageAr: schemaCheck.errorAr || 'مخطط JSON غير صالح.',
+          messageEn: schemaCheck.errorEn || 'Invalid JSON Schema.',
+          rawError: schemaCheck.errorEn || 'Invalid JSON Schema',
+        },
+      };
+    }
+    validatedSchema = schemaCheck.schema;
+  }
+
+  const toolsPayload =
+    activeTools.length > 0
+      ? {
+          googleSearch: Boolean(settings.tools?.googleSearch),
+          codeExecution: Boolean(settings.tools?.codeExecution),
+          structuredJson: Boolean(settings.tools?.structuredJson),
+          jsonSchema: validatedSchema || null,
+        }
+      : undefined;
+
   const latestPrompt = history[history.length - 1]?.content || '';
-  const classification = classifyRequest(latestPrompt, history, hasImages);
+  const classification = classifyRequest(latestPrompt, history, hasImages, activeTools);
 
   let workingApis = apis.map((a) => ({ ...a }));
   const triedIds = new Set<string>();
   let partialAnswer = '';
+  const collectedSources: GroundingSource[] = [];
+  const seenSourceUrls = new Set<string>();
+  const collectedCodeExecs: CodeExecutionStep[] = [];
   let compacted = false;
   let preferLargerContextThan: number | undefined;
   let lastError: SingleAttemptError | null = null;
@@ -886,7 +1092,72 @@ export async function executeRoutedChat({
       }
 
       const raw = lastError?.rawError || 'No ready API configured';
-      const hasAnyEnabled = apis.some((a) => a.enabled && a.key.trim() && a.model.trim());
+      const hasAnyEnabled = workingApis.some((a) => a.enabled && a.key.trim() && a.model.trim());
+      const hasCompatible =
+        classification.requiredInputs.length === 0 ||
+        workingApis.some(
+          (a) =>
+            a.enabled &&
+            a.key.trim() &&
+            a.model.trim() &&
+            apiSupportsRequiredInputs(a, classification.requiredInputs),
+        );
+
+      if (hasAnyEnabled && !hasCompatible) {
+        const reqLabelAr = classification.requiredInputs
+          .map((r) => (r === 'image' ? 'الصور' : r === 'pdf' ? 'ملفات PDF' : 'الصوت'))
+          .join(' و');
+        const reqLabelEn = classification.requiredInputs.join(', ');
+        pushLog(
+          'failover',
+          `No enabled API supports required attachment type(s): ${reqLabelEn}`,
+        );
+        return {
+          ok: false,
+          text: '',
+          error: {
+            code: 'UNSUPPORTED_ATTACHMENT',
+            messageAr: `لا يوجد أي مفتاح مفعّل يدعم ${reqLabelAr}. أضف موديلاً داعماً أو فعّل نوع الإدخال من الإعدادات.`,
+            messageEn: `No enabled API supports ${reqLabelEn}. Add a compatible model or enable the input type in Settings.`,
+            rawError: `No API supports: ${reqLabelEn}`,
+          },
+        };
+      }
+
+      const hasToolCompatible =
+        classification.requiredTools.length === 0 ||
+        workingApis.some(
+          (a) =>
+            a.enabled &&
+            a.key.trim() &&
+            a.model.trim() &&
+            apiSupportsRequiredTools(a, classification.requiredTools),
+        );
+
+      if (hasAnyEnabled && !hasToolCompatible) {
+        const toolLabelAr = classification.requiredTools
+          .map((tl) =>
+            tl === 'googleSearch'
+              ? 'بحث Google'
+              : tl === 'codeExecution'
+                ? 'تنفيذ الكود'
+                : 'مخرجات JSON المنظمة',
+          )
+          .join(' و');
+        const toolLabelEn = classification.requiredTools.join(', ');
+        pushLog('failover', `No enabled API supports required tool(s): ${toolLabelEn}`);
+        return {
+          ok: false,
+          text: '',
+          error: {
+            code: 'UNSUPPORTED_TOOL',
+            messageAr: `لا يوجد أي مفتاح مفعّل يدعم ${toolLabelAr}. أوقف الأداة من تبويب التحكم أو أضف موديلاً داعماً.`,
+            messageEn: `No enabled API supports ${toolLabelEn}. Disable the tool in Controls or add a compatible model.`,
+            rawError: `No API supports tool(s): ${toolLabelEn}`,
+          },
+        };
+      }
+
       return {
         ok: false,
         text: '',
@@ -942,6 +1213,7 @@ export async function executeRoutedChat({
           systemInstruction: payload.systemInstruction,
           messages: payload.messages,
           settings,
+          toolsPayload,
           parentSignal: signal,
           onChunk: (delta) => {
             attemptBuffer += delta;
@@ -950,12 +1222,45 @@ export async function executeRoutedChat({
               : attemptBuffer;
             onUpdateText(joined);
           },
+          onSources: (sources) => {
+            let added = false;
+            for (const s of sources) {
+              if (!s?.url || seenSourceUrls.has(s.url)) continue;
+              seenSourceUrls.add(s.url);
+              collectedSources.push(s);
+              added = true;
+            }
+            if (added) {
+              onUpdateMeta?.({
+                groundingSources: [...collectedSources],
+                codeExecutions: collectedCodeExecs.length > 0 ? [...collectedCodeExecs] : undefined,
+              });
+            }
+          },
+          onCodeExec: (step) => {
+            collectedCodeExecs.push(step);
+            onUpdateMeta?.({
+              groundingSources: collectedSources.length > 0 ? [...collectedSources] : undefined,
+              codeExecutions: [...collectedCodeExecs],
+            });
+          },
         });
 
         partialAnswer = basePartial
           ? joinPartialAndContinuation(basePartial, chunkText)
           : chunkText;
         onUpdateText(partialAnswer);
+
+        const jsonOutput = settings.tools?.structuredJson
+          ? validateJsonOutput(partialAnswer, validatedSchema)
+          : undefined;
+        if (jsonOutput) {
+          onUpdateMeta?.({
+            groundingSources: collectedSources.length > 0 ? [...collectedSources] : undefined,
+            codeExecutions: collectedCodeExecs.length > 0 ? [...collectedCodeExecs] : undefined,
+            jsonOutput,
+          });
+        }
 
         const latencyMs = Date.now() - startMs;
         const usagePatch = applyUsageOutcome(
@@ -979,7 +1284,13 @@ export async function executeRoutedChat({
           latencyMs,
         );
 
-        return { ok: true, text: partialAnswer };
+        return {
+          ok: true,
+          text: partialAnswer,
+          ...(collectedSources.length > 0 ? { groundingSources: [...collectedSources] } : {}),
+          ...(collectedCodeExecs.length > 0 ? { codeExecutions: [...collectedCodeExecs] } : {}),
+          ...(jsonOutput ? { jsonOutput } : {}),
+        };
       } catch (err) {
         if (signal?.aborted) {
           return { ok: Boolean(partialAnswer || attemptBuffer), text: partialAnswer || attemptBuffer, aborted: true };

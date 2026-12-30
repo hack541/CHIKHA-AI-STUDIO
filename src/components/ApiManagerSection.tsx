@@ -21,16 +21,20 @@ import {
 import {
   ALL_STRENGTHS,
   ApiStrength,
+  InputModality,
   LanguageCode,
   RouterApiEntry,
   RouterLogEntry,
   RouterProviderType,
   RuntimeGeminiModel,
+  ToolCapability,
 } from '../types/studio';
+import { ALL_TOOL_CAPABILITIES, getApiSupportedTools } from '../services/toolsService';
 import { createId } from '../services/storageService';
 import {
   PROVIDER_PRESETS,
   fetchProviderModels,
+  getApiSupportedInputs,
   getCooldownRemainingSec,
   getEffectiveApiStatus,
 } from '../services/routerService';
@@ -51,6 +55,15 @@ const STRENGTH_LABELS: Record<ApiStrength, { ar: string; en: string }> = {
   vision: { ar: 'رؤية/صور', en: 'Vision' },
   longContext: { ar: 'سياق طويل', en: 'Long Context' },
   fastChat: { ar: 'دردشة سريعة', en: 'Fast Chat' },
+};
+
+const INPUT_MODALITIES: InputModality[] = ['text', 'image', 'pdf', 'audio'];
+
+const INPUT_LABELS: Record<InputModality, { ar: string; en: string }> = {
+  text: { ar: 'نص', en: 'Text' },
+  image: { ar: 'صور', en: 'Images' },
+  pdf: { ar: 'PDF', en: 'PDF' },
+  audio: { ar: 'صوت', en: 'Audio' },
 };
 
 const PROVIDER_LIST: RouterProviderType[] = [
@@ -187,6 +200,14 @@ export const ApiManagerSection: React.FC<ApiManagerSectionProps> = ({
         ...prev,
         model: chosenModel,
         contextLimit: prev.contextLimit || meta?.inputTokenLimit,
+        supportedInputs:
+          meta?.inputModalities && meta.inputModalities.length > 0
+            ? meta.inputModalities
+            : prev.supportedInputs,
+        supportedTools:
+          meta && Array.isArray(meta.supportedTools)
+            ? meta.supportedTools
+            : prev.supportedTools,
         cachedModels: models,
         status: 'ready',
         lastError: undefined,
@@ -487,6 +508,18 @@ export const ApiManagerSection: React.FC<ApiManagerSectionProps> = ({
                   </span>
                 </div>
 
+                {/* Supported Input Modalities */}
+                <div className="flex flex-wrap items-center gap-1">
+                  {getApiSupportedInputs(api).map((mod) => (
+                    <span
+                      key={mod}
+                      className="text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-[var(--chikha-bg-main)] border border-[var(--chikha-border)] text-[var(--chikha-text-muted)]"
+                    >
+                      {isAr ? INPUT_LABELS[mod].ar : INPUT_LABELS[mod].en}
+                    </span>
+                  ))}
+                </div>
+
                 {/* Cached Quota-Friendly Auto-Rank Scores (model-keyed, zero AI judges) */}
                 {(() => {
                   const activeRanks = Object.entries(api.autoRank || {}).filter(
@@ -759,6 +792,14 @@ export const ApiManagerSection: React.FC<ApiManagerSectionProps> = ({
                     ...prev,
                     model: id,
                     contextLimit: meta?.inputTokenLimit || prev.contextLimit,
+                    supportedInputs:
+                      meta?.inputModalities && meta.inputModalities.length > 0
+                        ? meta.inputModalities
+                        : prev.supportedInputs,
+                    supportedTools:
+                      meta && Array.isArray(meta.supportedTools)
+                        ? meta.supportedTools
+                        : prev.supportedTools,
                   }));
                 }}
                 dir="ltr"
@@ -802,6 +843,99 @@ export const ApiManagerSection: React.FC<ApiManagerSectionProps> = ({
                     }`}
                   >
                     {isAr ? STRENGTH_LABELS[s].ar : STRENGTH_LABELS[s].en}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Supported Input Modalities */}
+          <div className="space-y-1.5">
+            <label className="text-[11px] font-medium text-[var(--chikha-text-secondary)]">
+              {isAr
+                ? 'أنواع المرفقات المدعومة (تُستعمل في التوجيه)'
+                : 'Supported Input Types (enforced by router)'}
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {INPUT_MODALITIES.map((mod) => {
+                const currentMods =
+                  draft.supportedInputs && draft.supportedInputs.length > 0
+                    ? draft.supportedInputs
+                    : getApiSupportedInputs(draft);
+                const active = currentMods.includes(mod);
+                return (
+                  <button
+                    key={mod}
+                    type="button"
+                    disabled={mod === 'text'}
+                    onClick={() => {
+                      if (mod === 'text') return;
+                      const next = active
+                        ? currentMods.filter((x) => x !== mod)
+                        : [...currentMods, mod];
+                      setDraft((prev) => ({
+                        ...prev,
+                        supportedInputs: next.includes('text') ? next : ['text', ...next],
+                      }));
+                    }}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-mono font-medium border transition-colors ${
+                      active
+                        ? 'bg-[var(--chikha-accent-soft)] border-[var(--chikha-accent)] text-[var(--chikha-text-primary)]'
+                        : 'bg-[var(--chikha-bg-card)] border-[var(--chikha-border)] text-[var(--chikha-text-muted)]'
+                    } ${mod === 'text' ? 'opacity-75 cursor-default' : ''}`}
+                  >
+                    {isAr ? INPUT_LABELS[mod].ar : INPUT_LABELS[mod].en}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Supported Tools Override */}
+          <div className="space-y-1.5">
+            <label className="text-[11px] font-medium text-[var(--chikha-text-secondary)]">
+              {isAr
+                ? 'الأدوات المدعومة (تُستعمل في التوجيه)'
+                : 'Supported Tools (enforced by router)'}
+            </label>
+            <div className="flex flex-wrap gap-1.5">
+              {ALL_TOOL_CAPABILITIES.map((tool) => {
+                const currentTools: ToolCapability[] = Array.isArray(draft.supportedTools)
+                  ? draft.supportedTools
+                  : getApiSupportedTools(draft);
+                const active = currentTools.includes(tool);
+                const label =
+                  tool === 'googleSearch'
+                    ? isAr
+                      ? 'بحث Google'
+                      : 'Google Search'
+                    : tool === 'codeExecution'
+                      ? isAr
+                        ? 'تنفيذ الكود'
+                        : 'Code Exec'
+                      : isAr
+                        ? 'JSON منظّم'
+                        : 'JSON Schema';
+                return (
+                  <button
+                    key={tool}
+                    type="button"
+                    onClick={() => {
+                      const next = active
+                        ? currentTools.filter((x) => x !== tool)
+                        : [...currentTools, tool];
+                      setDraft((prev) => ({
+                        ...prev,
+                        supportedTools: next,
+                      }));
+                    }}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-colors ${
+                      active
+                        ? 'bg-[var(--chikha-accent-soft)] border-[var(--chikha-accent)] text-[var(--chikha-text-primary)]'
+                        : 'bg-[var(--chikha-bg-card)] border-[var(--chikha-border)] text-[var(--chikha-text-muted)]'
+                    }`}
+                  >
+                    {label}
                   </button>
                 );
               })}

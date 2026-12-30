@@ -6,6 +6,7 @@ export interface TranslationBundle {
   nav: {
     chat: string;
     history: string;
+    prompts: string;
     controls: string;
     settings: string;
     whatsNew: string;
@@ -141,6 +142,7 @@ const ar: TranslationBundle = {
   nav: {
     chat: 'المحادثة',
     history: 'السجل',
+    prompts: 'القوالب',
     controls: 'التحكم',
     settings: 'الإعدادات',
     whatsNew: 'ما الجديد',
@@ -307,6 +309,7 @@ const en: TranslationBundle = {
   nav: {
     chat: 'Chat',
     history: 'History',
+    prompts: 'Prompts',
     controls: 'Controls',
     settings: 'Settings',
     whatsNew: "What's New",

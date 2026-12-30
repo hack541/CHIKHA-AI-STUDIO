@@ -43,6 +43,16 @@ interface RawGeminiModel {
   topK?: number;
 }
 
+type InputModality = 'text' | 'image' | 'pdf' | 'audio';
+type ToolCapability = 'googleSearch' | 'codeExecution' | 'structuredJson';
+
+interface IncomingToolsConfig {
+  googleSearch?: boolean;
+  codeExecution?: boolean;
+  structuredJson?: boolean;
+  jsonSchema?: Record<string, unknown> | null;
+}
+
 interface NormalizedModel {
   id: string;
   fullName: string;
@@ -57,11 +67,24 @@ interface NormalizedModel {
   topK?: number;
   supportsGenerateContent: boolean;
   supportsImageGeneration: boolean;
+  supportsTts?: boolean;
+  inputModalities?: InputModality[];
+  supportedTools?: ToolCapability[];
+}
+
+interface IncomingAttachment {
+  id?: string;
+  kind: 'image' | 'pdf' | 'text' | 'audio';
+  name?: string;
+  mimeType: string;
+  dataBase64?: string;
+  textContent?: string;
 }
 
 interface IncomingMessage {
   role: 'user' | 'assistant' | 'system';
   content: string;
+  attachments?: IncomingAttachment[];
 }
 
 interface IncomingSafetySetting {
@@ -83,6 +106,7 @@ interface RouterChatBody {
   temperature?: number | null;
   maxOutputTokens?: number | null;
   safetySettings?: IncomingSafetySetting[];
+  tools?: IncomingToolsConfig;
   stream?: boolean;
 }
 
@@ -334,7 +358,22 @@ function normalizeGeminiModel(raw: RawGeminiModel): NormalizedModel | null {
     topK: typeof raw.topK === 'number' ? raw.topK : undefined,
     supportsGenerateContent: methods.includes('generateContent'),
     supportsImageGeneration:
-      methods.includes('predict') || lowerId.includes('imagen') || lowerId.includes('image'),
+      methods.includes('predict') ||
+      lowerId.includes('imagen') ||
+      lowerId.includes('image') ||
+      lowerId.includes('nano-banana') ||
+      (raw.description || '').toLowerCase().includes('image generation'),
+    supportsTts: lowerId.includes('tts'),
+    inputModalities: methods.includes('generateContent')
+      ? ['text', 'image', 'pdf', 'audio']
+      : ['text'],
+    supportedTools:
+      methods.includes('generateContent') &&
+      !lowerId.includes('tts') &&
+      !lowerId.includes('embedding') &&
+      !lowerId.includes('imagen')
+        ? ['googleSearch', 'codeExecution', 'structuredJson']
+        : [],
   };
 }
 
@@ -391,7 +430,12 @@ async function fetchGeminiModels(apiKey: string, baseUrl?: string): Promise<Norm
     const pageModels = Array.isArray(data.models) ? data.models : [];
     for (const rawModel of pageModels) {
       const normalized = normalizeGeminiModel(rawModel);
-      if (normalized && normalized.supportsGenerateContent) {
+      if (
+        normalized &&
+        (normalized.supportsGenerateContent ||
+          normalized.supportsTts ||
+          normalized.supportsImageGeneration)
+      ) {
         collected.push(normalized);
       }
     }
@@ -469,6 +513,10 @@ async function fetchOpenAiCompatModels(
       description?: string;
       context_length?: number;
       max_context_length?: number;
+      architecture?: {
+        modality?: string;
+        input_modalities?: string[];
+      };
       top_provider?: { max_completion_tokens?: number };
     }>;
   };
@@ -480,6 +528,27 @@ async function fetchOpenAiCompatModels(
       const id = String(m.id).trim();
       const ctx = m.context_length || m.max_context_length;
       const lower = id.toLowerCase();
+
+      // Derive supported input modalities from runtime metadata (zero hardcoded model lists)
+      const modSet = new Set<InputModality>(['text']);
+      const rawMods = Array.isArray(m.architecture?.input_modalities)
+        ? m.architecture!.input_modalities.map((x) => String(x).toLowerCase())
+        : [];
+      const modalityStr = String(m.architecture?.modality || '').toLowerCase();
+      if (rawMods.includes('image') || modalityStr.includes('image')) {
+        modSet.add('image');
+      }
+      if (rawMods.includes('file') || rawMods.includes('pdf') || modalityStr.includes('file')) {
+        modSet.add('pdf');
+      }
+      if (rawMods.includes('audio') || modalityStr.includes('audio')) {
+        modSet.add('audio');
+      }
+      // Subtle fallback ONLY for explicit multimodal metadata tokens in model ID
+      if (!m.architecture && (lower.includes('vision') || lower.includes('-vl'))) {
+        modSet.add('image');
+      }
+
       return {
         id,
         fullName: id,
@@ -492,7 +561,13 @@ async function fetchOpenAiCompatModels(
             ? m.top_provider.max_completion_tokens
             : undefined,
         supportsGenerateContent: true,
-        supportsImageGeneration: lower.includes('image') || lower.includes('flux'),
+        supportsImageGeneration:
+          lower.includes('image') ||
+          lower.includes('flux') ||
+          lower.includes('dall-e') ||
+          lower.includes('imagen'),
+        inputModalities: Array.from(modSet),
+        supportedTools: ['structuredJson'],
       };
     });
 }
@@ -556,12 +631,32 @@ async function createServer() {
   const app = express();
   app.use(express.json({ limit: '25mb' }));
 
+  // Always serve service worker with no-store so stale caches clear immediately
+  app.get('/sw.js', (_req, res) => {
+    const candidates = [
+      path.resolve(__dirname, 'public', 'sw.js'),
+      path.resolve(__dirname, 'dist', 'sw.js'),
+    ];
+    const found = candidates.find((p) => fs.existsSync(p));
+    if (found) {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.sendFile(found);
+      return;
+    }
+    res.status(404).end();
+  });
+
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
       app: 'CHIKHA AI',
-      version: 'v2.6.0',
+      version: 'v2.11.0',
       router: true,
+      multimodal: true,
+      outputs: true,
+      tools: true,
+      imageGeneration: true,
       byok: true,
     });
   });
@@ -631,15 +726,170 @@ async function createServer() {
 
     const useStream = body.stream !== false;
     const systemPrompt = (body.systemInstruction || '').trim();
+    const reqTools = body.tools && typeof body.tools === 'object' ? body.tools : undefined;
+    const wantSearch = Boolean(reqTools?.googleSearch);
+    const wantCodeExec = Boolean(reqTools?.codeExecution);
+    const wantJson = Boolean(reqTools?.structuredJson);
+    const rawJsonSchema =
+      wantJson &&
+      reqTools?.jsonSchema &&
+      typeof reqTools.jsonSchema === 'object' &&
+      !Array.isArray(reqTools.jsonSchema)
+        ? reqTools.jsonSchema
+        : null;
 
-    // ----- GEMINI (official @google/genai SDK) -----
+    if (wantJson && (wantSearch || wantCodeExec)) {
+      res.status(400).json({
+        ok: false,
+        code: 'INVALID_TOOL_COMBINATION',
+        messageAr:
+          'لا يسمح الـ API بدمج JSON المنظم مع بحث Google أو تنفيذ الكود في نفس الطلب.',
+        messageEn:
+          'Structured JSON output cannot be combined with Google Search grounding or Code execution.',
+        rawError: 'Incompatible tool combination',
+      });
+      return;
+    }
+
+    if (provider !== 'gemini' && (wantSearch || wantCodeExec)) {
+      res.status(400).json({
+        ok: false,
+        code: 'UNSUPPORTED_TOOL',
+        messageAr: 'هذا المزوّد لا يدعم بحث Google أو تنفيذ الكود.',
+        messageEn: 'This provider does not support Google Search grounding or Code execution.',
+        rawError: `Provider ${provider} does not support requested built-in tool(s)`,
+      });
+      return;
+    }
+
+    const extractSafeGroundingSources = (
+      candidate: Record<string, unknown> | undefined,
+    ): Array<{ title: string; url: string }> => {
+      const metadata = candidate?.groundingMetadata as
+        | {
+            groundingChunks?: Array<{
+              web?: { uri?: string; title?: string };
+            }>;
+          }
+        | undefined;
+      const chunks = Array.isArray(metadata?.groundingChunks) ? metadata.groundingChunks : [];
+      const out: Array<{ title: string; url: string }> = [];
+      for (const item of chunks) {
+        const uri = typeof item?.web?.uri === 'string' ? item.web.uri.trim() : '';
+        if (!uri) continue;
+        try {
+          const parsed = new URL(uri);
+          if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') continue;
+          const title =
+            (typeof item.web?.title === 'string' && item.web.title.trim()) ||
+            parsed.hostname;
+          out.push({ title, url: parsed.toString() });
+        } catch {
+          // Ignore malformed URLs
+        }
+      }
+      return out;
+    };
+
+    const extractCodeExecSteps = (
+      candidate: Record<string, unknown> | undefined,
+    ): Array<{
+      kind: 'code' | 'result';
+      language?: string;
+      code?: string;
+      outcome?: string;
+      output?: string;
+    }> => {
+      const content = candidate?.content as
+        | {
+            parts?: Array<{
+              executableCode?: { language?: string; code?: string };
+              codeExecutionResult?: { outcome?: string; output?: string };
+            }>;
+          }
+        | undefined;
+      const parts = Array.isArray(content?.parts) ? content.parts : [];
+      const steps: Array<{
+        kind: 'code' | 'result';
+        language?: string;
+        code?: string;
+        outcome?: string;
+        output?: string;
+      }> = [];
+      for (const part of parts) {
+        if (part?.executableCode && typeof part.executableCode.code === 'string') {
+          steps.push({
+            kind: 'code',
+            language: String(part.executableCode.language || 'PYTHON').toLowerCase(),
+            code: part.executableCode.code,
+          });
+        }
+        if (part?.codeExecutionResult) {
+          steps.push({
+            kind: 'result',
+            outcome: String(part.codeExecutionResult.outcome || 'OUTCOME_OK'),
+            output: String(part.codeExecutionResult.output || ''),
+          });
+        }
+      }
+      return steps;
+    };
+
+    // ----- GEMINI (official @google/genai SDK with multimodal inlineData) -----
     if (provider === 'gemini') {
       const contents = body.messages
-        .filter((m) => m && (m.role === 'user' || m.role === 'assistant') && m.content?.trim())
-        .map((m) => ({
-          role: m.role === 'assistant' ? 'model' : 'user',
-          parts: [{ text: m.content }],
-        }));
+        .filter((m) => {
+          if (!m || (m.role !== 'user' && m.role !== 'assistant')) return false;
+          const hasText = Boolean(m.content?.trim());
+          const hasAtt = Array.isArray(m.attachments) && m.attachments.length > 0;
+          return hasText || hasAtt;
+        })
+        .map((m) => {
+          const parts: Array<Record<string, unknown>> = [];
+          const atts = Array.isArray(m.attachments) ? m.attachments : [];
+
+          for (const att of atts) {
+            if (!att) continue;
+            const safeName = (att.name || 'attachment').slice(0, 120);
+            if (att.kind === 'text' && typeof att.textContent === 'string' && att.textContent.trim()) {
+              parts.push({
+                text: `[Attached file: ${safeName}]\n${att.textContent.slice(0, 45_000)}`,
+              });
+            } else if (
+              (att.kind === 'image' || att.kind === 'pdf' || att.kind === 'audio') &&
+              typeof att.dataBase64 === 'string' &&
+              att.dataBase64.length > 0
+            ) {
+              const safeMime = (att.mimeType || '').split(';')[0].trim().toLowerCase();
+              const isAllowed =
+                (att.kind === 'image' && safeMime.startsWith('image/')) ||
+                (att.kind === 'pdf' && safeMime === 'application/pdf') ||
+                (att.kind === 'audio' && safeMime.startsWith('audio/'));
+              if (isAllowed) {
+                parts.push({
+                  inlineData: {
+                    mimeType: safeMime,
+                    data: att.dataBase64,
+                  },
+                });
+              }
+            }
+          }
+
+          if (m.content?.trim()) {
+            parts.push({ text: m.content });
+          } else if (parts.length > 0 && !parts.some((p) => 'text' in p)) {
+            parts.push({
+              text: 'Please analyze the attached file(s) and reply in the user language (or Arabic if unclear).',
+            });
+          }
+
+          return {
+            role: m.role === 'assistant' ? 'model' : 'user',
+            parts,
+          };
+        })
+        .filter((item) => item.parts.length > 0);
 
       if (contents.length === 0) {
         res.status(400).json({
@@ -647,7 +897,7 @@ async function createServer() {
           code: 'INVALID_REQUEST',
           messageAr: 'الرسالة فارغة.',
           messageEn: 'Message content cannot be empty.',
-          rawError: 'No valid message content',
+          rawError: 'No valid message content or attachments',
         });
         return;
       }
@@ -676,12 +926,40 @@ async function createServer() {
         if (mappedSafety.length > 0) config.safetySettings = mappedSafety;
       }
 
+      // Stage 3 Tools configuration for Gemini
+      const geminiTools: Array<Record<string, unknown>> = [];
+      if (wantSearch) geminiTools.push({ googleSearch: {} });
+      if (wantCodeExec) geminiTools.push({ codeExecution: {} });
+      if (geminiTools.length > 0) {
+        config.tools = geminiTools;
+      }
+      if (wantJson) {
+        config.responseMimeType = 'application/json';
+        if (rawJsonSchema) {
+          config.responseJsonSchema = rawJsonSchema;
+        }
+      }
+
       const ai = createGeminiClient(apiKey);
 
       if (!useStream) {
         try {
           const result = await ai.models.generateContent({ model: modelName, contents, config });
-          res.json({ ok: true, text: result.text ?? '', model: modelName });
+          const firstCandidate = result.candidates?.[0] as Record<string, unknown> | undefined;
+          const seenUrls = new Set<string>();
+          const sources = extractSafeGroundingSources(firstCandidate).filter((s) => {
+            if (seenUrls.has(s.url)) return false;
+            seenUrls.add(s.url);
+            return true;
+          });
+          const codeExecutions = extractCodeExecSteps(firstCandidate);
+          res.json({
+            ok: true,
+            text: result.text ?? '',
+            model: modelName,
+            ...(sources.length > 0 ? { sources } : {}),
+            ...(codeExecutions.length > 0 ? { codeExecutions } : {}),
+          });
         } catch (err) {
           const formatted = formatProviderError(err);
           res.status(formatted.status).json({
@@ -716,6 +994,7 @@ async function createServer() {
         const stream = await ai.models.generateContentStream({ model: modelName, contents, config });
         let emitted = false;
         let lastFinishReason = '';
+        const seenUrls = new Set<string>();
 
         for await (const chunk of stream) {
           if (clientClosed || res.writableEnded) break;
@@ -734,9 +1013,28 @@ async function createServer() {
             res.end();
             return;
           }
+          const firstCandidate = chunk.candidates?.[0] as Record<string, unknown> | undefined;
           if (chunk.candidates?.[0]?.finishReason) {
             lastFinishReason = String(chunk.candidates[0].finishReason);
           }
+
+          // Stream executableCode & codeExecutionResult steps
+          const codeSteps = extractCodeExecSteps(firstCandidate);
+          for (const step of codeSteps) {
+            emitted = true;
+            res.write(`data: ${JSON.stringify({ type: 'code_exec', step })}\n\n`);
+          }
+
+          // Stream deduplicated Google Search grounding sources
+          const newSources = extractSafeGroundingSources(firstCandidate).filter((s) => {
+            if (seenUrls.has(s.url)) return false;
+            seenUrls.add(s.url);
+            return true;
+          });
+          if (newSources.length > 0) {
+            res.write(`data: ${JSON.stringify({ type: 'sources', sources: newSources })}\n\n`);
+          }
+
           if (chunk.text) {
             emitted = true;
             res.write(`data: ${JSON.stringify({ type: 'delta', text: chunk.text })}\n\n`);
@@ -808,13 +1106,96 @@ async function createServer() {
       return;
     }
 
-    const oaMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [];
+    const oaMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: unknown }> = [];
     if (systemPrompt) {
       oaMessages.push({ role: 'system', content: systemPrompt });
     }
     for (const m of body.messages) {
-      if (m && m.content?.trim() && (m.role === 'user' || m.role === 'assistant' || m.role === 'system')) {
-        oaMessages.push({ role: m.role, content: m.content });
+      if (!m || (m.role !== 'user' && m.role !== 'assistant' && m.role !== 'system')) continue;
+      const atts = Array.isArray(m.attachments) ? m.attachments : [];
+      const hasBinaryAtt = atts.some(
+        (a) =>
+          a &&
+          (a.kind === 'image' || a.kind === 'pdf' || a.kind === 'audio') &&
+          typeof a.dataBase64 === 'string' &&
+          a.dataBase64.length > 0,
+      );
+
+      // Build plain string if only text + text attachments
+      if (!hasBinaryAtt || m.role !== 'user') {
+        const textChunks: string[] = [];
+        for (const att of atts) {
+          if (att?.kind === 'text' && att.textContent?.trim()) {
+            const safeName = (att.name || 'attachment').slice(0, 120);
+            textChunks.push(`[Attached file: ${safeName}]\n${att.textContent.slice(0, 45_000)}`);
+          }
+        }
+        if (m.content?.trim()) textChunks.push(m.content);
+        const merged = textChunks.join('\n\n').trim();
+        if (merged) {
+          oaMessages.push({ role: m.role, content: merged });
+        }
+        continue;
+      }
+
+      // OpenAI-compatible multimodal content array
+      const contentParts: Array<Record<string, unknown>> = [];
+      for (const att of atts) {
+        if (!att) continue;
+        const safeName = (att.name || 'attachment').slice(0, 120);
+        if (att.kind === 'text' && att.textContent?.trim()) {
+          contentParts.push({
+            type: 'text',
+            text: `[Attached file: ${safeName}]\n${att.textContent.slice(0, 45_000)}`,
+          });
+        } else if (att.kind === 'image' && att.dataBase64) {
+          const safeMime = (att.mimeType || 'image/jpeg').split(';')[0].trim().toLowerCase();
+          if (safeMime.startsWith('image/')) {
+            contentParts.push({
+              type: 'image_url',
+              image_url: { url: `data:${safeMime};base64,${att.dataBase64}` },
+            });
+          }
+        } else if (att.kind === 'pdf' && att.dataBase64) {
+          contentParts.push({
+            type: 'file',
+            file: {
+              filename: safeName,
+              file_data: `data:application/pdf;base64,${att.dataBase64}`,
+            },
+          });
+        } else if (att.kind === 'audio' && att.dataBase64) {
+          const safeMime = (att.mimeType || 'audio/webm').split(';')[0].trim().toLowerCase();
+          const fmt = safeMime.includes('wav')
+            ? 'wav'
+            : safeMime.includes('mp3') || safeMime.includes('mpeg')
+              ? 'mp3'
+              : safeMime.includes('mp4') || safeMime.includes('m4a')
+                ? 'mp4'
+                : safeMime.includes('ogg')
+                  ? 'ogg'
+                  : 'webm';
+          contentParts.push({
+            type: 'input_audio',
+            input_audio: {
+              data: att.dataBase64,
+              format: fmt,
+            },
+          });
+        }
+      }
+
+      if (m.content?.trim()) {
+        contentParts.push({ type: 'text', text: m.content });
+      } else if (!contentParts.some((p) => p.type === 'text')) {
+        contentParts.push({
+          type: 'text',
+          text: 'Please analyze the attached file(s) and reply in the user language (or Arabic if unclear).',
+        });
+      }
+
+      if (contentParts.length > 0) {
+        oaMessages.push({ role: m.role, content: contentParts });
       }
     }
 
@@ -832,6 +1213,23 @@ async function createServer() {
       body.maxOutputTokens >= 1
     ) {
       payload.max_tokens = Math.floor(body.maxOutputTokens);
+    }
+    if (wantJson) {
+      if (rawJsonSchema && provider !== 'groq') {
+        payload.response_format = {
+          type: 'json_schema',
+          json_schema: {
+            name: 'chikha_structured_response',
+            schema: rawJsonSchema,
+          },
+        };
+      } else {
+        payload.response_format = { type: 'json_object' };
+        const jsonHint = rawJsonSchema
+          ? `Respond with valid JSON ONLY matching this JSON Schema:\n${JSON.stringify(rawJsonSchema)}`
+          : 'Respond with valid JSON ONLY.';
+        oaMessages.unshift({ role: 'system', content: jsonHint });
+      }
     }
 
     const headers: Record<string, string> = {
@@ -1014,6 +1412,389 @@ async function createServer() {
 
   app.post('/api/gemini/chat', (req, res) => void handleChat(req, res, 'gemini'));
   app.post('/api/router/chat', (req, res) => void handleChat(req, res));
+
+  // BYOK Zero-logging TTS endpoint (runtime TTS model discovery via Gemini Interactions API v1beta)
+  app.post('/api/router/tts', async (req: Request, res: Response) => {
+    const apiKey = readProviderKey(req);
+    if (!apiKey) {
+      res.status(401).json({
+        ok: false,
+        code: 'API_KEY_REQUIRED',
+        messageAr: 'أضف مفتاح Gemini في الإعدادات لتشغيل القراءة الصوتية بالموديل.',
+        messageEn: 'Add a Gemini API key in Settings to use model-based Read Aloud.',
+        rawError: 'Missing API key header',
+      });
+      return;
+    }
+
+    const body = (req.body || {}) as {
+      text?: string;
+      language?: string;
+      model?: string;
+      voice?: string;
+    };
+
+    const rawText = typeof body.text === 'string' ? body.text.trim() : '';
+    if (!rawText) {
+      res.status(400).json({
+        ok: false,
+        code: 'INVALID_REQUEST',
+        messageAr: 'لا يوجد نص للقراءة.',
+        messageEn: 'Text is required for speech synthesis.',
+        rawError: 'Empty TTS text',
+      });
+      return;
+    }
+
+    // Cap text length to keep TTS responsive & quota-friendly
+    const text = rawText.slice(0, 3000);
+    const hasArabic = /[\u0600-\u06FF]/.test(text);
+    const langTag =
+      typeof body.language === 'string' && body.language.trim()
+        ? body.language.trim()
+        : hasArabic
+          ? 'ar-EG'
+          : 'en-US';
+    const voice =
+      typeof body.voice === 'string' && body.voice.trim() ? body.voice.trim() : 'Kore';
+
+    try {
+      // Discover available TTS model at runtime (zero hardcoded model names)
+      let ttsModel = typeof body.model === 'string' ? body.model.trim() : '';
+      if (!ttsModel) {
+        const available = await fetchGeminiModels(apiKey);
+        const found = available.find((m) => m.supportsTts || m.id.toLowerCase().includes('tts'));
+        if (!found) {
+          res.status(404).json({
+            ok: false,
+            code: 'TTS_MODEL_UNAVAILABLE',
+            messageAr: 'هذا المفتاح لا يحتوي على موديل TTS متاح حالياً.',
+            messageEn: 'No TTS-capable model was found for this API key.',
+            rawError: 'No runtime TTS model available',
+          });
+          return;
+        }
+        ttsModel = found.id;
+      }
+
+      const audioAi = new GoogleGenAI({
+        apiKey,
+        apiVersion: 'v1beta',
+        httpOptions: {
+          headers: {
+            'User-Agent': 'chikha-ai',
+            'x-goog-api-key': apiKey,
+          },
+        },
+      });
+
+      const interaction = await audioAi.interactions.create({
+        model: ttsModel,
+        input: [
+          {
+            type: 'text',
+            text,
+            annotations: [
+              {
+                type: 'speech_metadata',
+                style: hasArabic
+                  ? 'Clear, warm, natural Arabic narrator'
+                  : 'Clear, calm, natural narrator',
+              },
+            ],
+          },
+        ],
+        response_format: { type: 'audio' },
+        generation_config: {
+          speech_config: [
+            {
+              language: langTag,
+              voice,
+            },
+          ],
+        },
+        store: false,
+      });
+
+      const audio = interaction.output_audio;
+      if (!audio?.data) {
+        res.status(502).json({
+          ok: false,
+          code: 'EMPTY_AUDIO',
+          messageAr: 'الموديل لم يُرجع ملفاً صوتياً.',
+          messageEn: 'The TTS model returned no audio output.',
+          rawError: 'Missing output_audio.data',
+        });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        audioBase64: audio.data,
+        mimeType: audio.mime_type || 'audio/wav',
+        model: ttsModel,
+      });
+    } catch (err) {
+      const formatted = formatProviderError(err);
+      res.status(formatted.status).json({
+        ok: false,
+        code: formatted.code,
+        retryAfterSec: formatted.retryAfterSec,
+        messageAr: formatted.messageAr,
+        messageEn: formatted.messageEn,
+        rawError: formatted.rawError,
+      });
+    }
+  });
+
+  // BYOK Zero-logging Image Generation endpoint (strictly uses runtime model provided by caller)
+  app.post('/api/router/image', async (req: Request, res: Response) => {
+    const apiKey = readProviderKey(req);
+    if (!apiKey) {
+      res.status(401).json({
+        ok: false,
+        code: 'API_KEY_REQUIRED',
+        messageAr: 'أضف مفتاح API يدعم توليد الصور في الإعدادات.',
+        messageEn: 'Add an API key supporting image generation in Settings.',
+        rawError: 'Missing API key header',
+      });
+      return;
+    }
+
+    const body = (req.body || {}) as {
+      provider?: RouterProviderType;
+      baseUrl?: string;
+      model?: string;
+      method?: 'predict' | 'interactions' | 'openai';
+      prompt?: string;
+      aspectRatio?: string;
+    };
+
+    const provider: RouterProviderType = body.provider || 'gemini';
+    const modelName = typeof body.model === 'string' ? body.model.trim() : '';
+    const prompt = typeof body.prompt === 'string' ? body.prompt.trim().slice(0, 2000) : '';
+    const allowedRatios = new Set(['1:1', '2:3', '3:2', '3:4', '4:3', '9:16', '16:9']);
+    const aspectRatio =
+      typeof body.aspectRatio === 'string' && allowedRatios.has(body.aspectRatio)
+        ? body.aspectRatio
+        : '1:1';
+
+    if (!modelName) {
+      res.status(400).json({
+        ok: false,
+        code: 'MODEL_REQUIRED',
+        messageAr: 'لم يتم تحديد موديل لتوليد الصور.',
+        messageEn: 'An image-capable model name is required.',
+        rawError: 'Missing model name',
+      });
+      return;
+    }
+
+    if (!prompt) {
+      res.status(400).json({
+        ok: false,
+        code: 'INVALID_REQUEST',
+        messageAr: 'اكتب وصف الصورة المطلوب أولاً.',
+        messageEn: 'Image prompt is required.',
+        rawError: 'Empty image prompt',
+      });
+      return;
+    }
+
+    const enrichImageError = (err: unknown, statusOverride?: number, retryAfter?: number) => {
+      const formatted = formatProviderError(err, statusOverride, retryAfter);
+      const lower = (formatted.rawError || '').toLowerCase();
+      const mentionsBilling =
+        lower.includes('billing') ||
+        lower.includes('paid') ||
+        lower.includes('tier') ||
+        lower.includes('free_tier') ||
+        lower.includes('not available in your');
+      if (formatted.code === 'QUOTA_EXCEEDED' || formatted.status === 429) {
+        formatted.messageAr = mentionsBilling
+          ? 'تم بلوغ حد الحصة أو أن توليد الصور يتطلب خطة مدفوعة مفعّلة.'
+          : 'تم بلوغ حد الحصة (Quota) لتوليد الصور. قد يتطلب هذا الموديل خطة مدفوعة.';
+      } else if (mentionsBilling) {
+        formatted.messageAr = 'هذا الموديل قد يتطلب خطة مدفوعة وتفعيل الفوترة على حسابك.';
+      }
+      return formatted;
+    };
+
+    try {
+      if (provider === 'gemini') {
+        const ai = createGeminiClient(apiKey);
+        const usePredict =
+          body.method === 'predict' || modelName.toLowerCase().includes('imagen');
+
+        if (usePredict) {
+          const genRes = await ai.models.generateImages({
+            model: modelName,
+            prompt,
+            config: {
+              numberOfImages: 1,
+              aspectRatio,
+            },
+          });
+          const first = genRes.generatedImages?.[0]?.image;
+          if (!first?.imageBytes) {
+            res.status(502).json({
+              ok: false,
+              code: 'EMPTY_IMAGE',
+              messageAr: 'الموديل لم يُرجع صورة. جرّب وصفاً آخر.',
+              messageEn: 'The model returned no image bytes.',
+              rawError: 'Missing generatedImages[0].image.imageBytes',
+            });
+            return;
+          }
+          res.json({
+            ok: true,
+            imageBase64: first.imageBytes,
+            mimeType: first.mimeType || 'image/png',
+            model: modelName,
+          });
+          return;
+        }
+
+        // Native Gemini image models via Interactions API
+        const interaction = await ai.interactions.create({
+          model: modelName,
+          input: prompt,
+          response_format: {
+            type: 'image',
+            aspect_ratio: aspectRatio,
+          },
+          store: false,
+        });
+        const img = interaction.output_image;
+        if (!img?.data) {
+          res.status(502).json({
+            ok: false,
+            code: 'EMPTY_IMAGE',
+            messageAr: 'الموديل لم يُرجع صورة. قد يتطلب هذا الموديل خطة مدفوعة أو وصفاً مختلفاً.',
+            messageEn: 'The model returned no image output.',
+            rawError: 'Missing interaction.output_image.data',
+          });
+          return;
+        }
+        res.json({
+          ok: true,
+          imageBase64: img.data,
+          mimeType: img.mime_type || 'image/png',
+          model: modelName,
+        });
+        return;
+      }
+
+      // OpenAI-compatible image endpoint (zero-logging, SSRF-protected)
+      const effectiveBase = (body.baseUrl && body.baseUrl.trim()) || DEFAULT_BASE_URLS[provider];
+      if (!effectiveBase) {
+        res.status(400).json({
+          ok: false,
+          code: 'INVALID_REQUEST',
+          messageAr: 'رابط الخادم (Base URL) مطلوب لهذا المزوّد.',
+          messageEn: 'Base URL is required.',
+          rawError: 'Missing baseUrl',
+        });
+        return;
+      }
+      const urlCheck = validateExternalBaseUrl(effectiveBase);
+      if (!urlCheck.ok) {
+        res.status(400).json({
+          ok: false,
+          code: 'INVALID_REQUEST',
+          messageAr: 'رابط الخادم (Base URL) غير مسموح به.',
+          messageEn: urlCheck.reason,
+          rawError: urlCheck.reason,
+        });
+        return;
+      }
+
+      const sizeMap: Record<string, string> = {
+        '1:1': '1024x1024',
+        '16:9': '1536x1024',
+        '9:16': '1024x1536',
+        '4:3': '1024x768',
+        '3:4': '768x1024',
+        '3:2': '1536x1024',
+        '2:3': '1024x1536',
+      };
+
+      const apiRes = await fetch(`${urlCheck.url}/images/generations`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model: modelName,
+          prompt,
+          n: 1,
+          size: sizeMap[aspectRatio] || '1024x1024',
+          response_format: 'b64_json',
+        }),
+      });
+
+      const retryAfter = parseRetryAfterHeader(apiRes.headers.get('retry-after'));
+      if (!apiRes.ok) {
+        const errObj = (await apiRes.json().catch(() => ({}))) as {
+          error?: { message?: string } | string;
+          message?: string;
+        };
+        const rawMsg =
+          typeof errObj?.error === 'string'
+            ? errObj.error
+            : errObj?.error?.message || errObj?.message || `HTTP ${apiRes.status}`;
+        const formatted = enrichImageError(rawMsg, apiRes.status, retryAfter);
+        if (formatted.retryAfterSec) {
+          res.setHeader('Retry-After', String(formatted.retryAfterSec));
+        }
+        res.status(formatted.status).json({
+          ok: false,
+          code: formatted.code,
+          retryAfterSec: formatted.retryAfterSec,
+          messageAr: formatted.messageAr,
+          messageEn: formatted.messageEn,
+          rawError: formatted.rawError,
+        });
+        return;
+      }
+
+      const data = (await apiRes.json()) as {
+        data?: Array<{ b64_json?: string; mime_type?: string }>;
+      };
+      const b64 = data?.data?.[0]?.b64_json;
+      if (!b64) {
+        res.status(502).json({
+          ok: false,
+          code: 'EMPTY_IMAGE',
+          messageAr: 'المزوّد لم يُرجع بيانات صورة (b64_json).',
+          messageEn: 'Provider did not return b64_json image data.',
+          rawError: 'Missing data[0].b64_json',
+        });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        imageBase64: b64,
+        mimeType: data?.data?.[0]?.mime_type || 'image/png',
+        model: modelName,
+      });
+    } catch (err) {
+      const formatted = enrichImageError(err);
+      if (formatted.retryAfterSec) {
+        res.setHeader('Retry-After', String(formatted.retryAfterSec));
+      }
+      res.status(formatted.status).json({
+        ok: false,
+        code: formatted.code,
+        retryAfterSec: formatted.retryAfterSec,
+        messageAr: formatted.messageAr,
+        messageEn: formatted.messageEn,
+        rawError: formatted.rawError,
+      });
+    }
+  });
 
   // Preserve Digital Asset Links endpoint
   app.get('/.well-known/assetlinks.json', (_req, res) => {

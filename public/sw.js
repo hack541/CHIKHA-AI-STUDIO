@@ -1,5 +1,5 @@
-// CHIKHA AI Service Worker (v2.6.0)
-const CACHE_NAME = 'chikha-ai-v2.6.0';
+// CHIKHA AI Service Worker (v2.11.0)
+const CACHE_NAME = 'chikha-ai-v2.11.0';
 
 const PRECACHE_ASSETS = [
   '/',
@@ -26,16 +26,18 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => {
-      return Promise.all(
-        keys.map((key) => {
-          if (key !== CACHE_NAME) {
-            console.log('[SW] Purging outdated cache:', key);
-            return caches.delete(key);
-          }
-        }),
-      );
-    }).then(() => self.clients.claim()),
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys.map((key) => {
+            if (key !== CACHE_NAME) {
+              return caches.delete(key);
+            }
+          }),
+        ),
+      )
+      .then(() => self.clients.claim()),
   );
 });
 
@@ -45,16 +47,47 @@ self.addEventListener('message', (event) => {
   }
 });
 
+function shouldBypassCache(url, request) {
+  if (request.method !== 'GET') return true;
+  if (url.origin !== self.location.origin) return true;
+  const p = url.pathname;
+  // Never cache API calls, SSE streams, or Vite dev/source modules
+  if (
+    p.startsWith('/api/') ||
+    p.startsWith('/src/') ||
+    p.startsWith('/@vite') ||
+    p.startsWith('/@fs/') ||
+    p.startsWith('/@id/') ||
+    p.startsWith('/@react-refresh') ||
+    p.startsWith('/node_modules/') ||
+    p.endsWith('.ts') ||
+    p.endsWith('.tsx') ||
+    p.endsWith('.map') ||
+    p === '/sw.js'
+  ) {
+    return true;
+  }
+  return false;
+}
+
 self.addEventListener('fetch', (event) => {
   const url = new URL(event.request.url);
 
-  // Never cache API calls, SSE streaming, or non-GET requests
-  if (event.request.method !== 'GET' || url.pathname.startsWith('/api/')) {
+  if (shouldBypassCache(url, event.request)) {
     return;
   }
 
-  // Network-First for HTML navigation requests (ensures instant updates)
-  if (event.request.mode === 'navigate' || event.request.destination === 'document') {
+  // Network-First for HTML navigation, JS modules, and CSS so versions never mismatch
+  const isCodeOrDoc =
+    event.request.mode === 'navigate' ||
+    event.request.destination === 'document' ||
+    event.request.destination === 'script' ||
+    event.request.destination === 'style' ||
+    url.pathname.endsWith('.js') ||
+    url.pathname.endsWith('.mjs') ||
+    url.pathname.endsWith('.css');
+
+  if (isCodeOrDoc) {
     event.respondWith(
       fetch(event.request)
         .then((networkResponse) => {
@@ -67,14 +100,20 @@ self.addEventListener('fetch', (event) => {
         .catch(async () => {
           const cached = await caches.match(event.request);
           if (cached) return cached;
-          const fallback = await caches.match('/index.html');
-          return fallback || new Response('Offline - CHIKHA AI STUDIO', { status: 503, headers: { 'Content-Type': 'text/plain' } });
+          if (event.request.mode === 'navigate' || event.request.destination === 'document') {
+            const fallback = await caches.match('/index.html');
+            if (fallback) return fallback;
+          }
+          return new Response('Offline - CHIKHA AI', {
+            status: 503,
+            headers: { 'Content-Type': 'text/plain' },
+          });
         }),
     );
     return;
   }
 
-  // Stale-While-Revalidate for static assets, fonts, icons, images, scripts, styles
+  // Stale-While-Revalidate only for images, icons, manifest, and fonts
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
       const fetchPromise = fetch(event.request)

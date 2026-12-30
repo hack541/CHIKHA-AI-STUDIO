@@ -9,14 +9,105 @@ export interface VersionRelease {
   removed: string[];
 }
 
-export const CURRENT_APP_VERSION = 'v2.6.0';
+export const CURRENT_APP_VERSION = 'v2.11.0';
 
 export const CHANGELOG_DATA: VersionRelease[] = [
+  {
+    version: 'v2.11.0',
+    codename: 'Stage 5 — Prompt Library',
+    date: 'December 2026',
+    isCurrent: true,
+    summary:
+      'Added Stage 5 Prompt Library with 24 ready Arabic and English templates across coding, debugging, translation, writing, studying, and summarizing, dynamic {variable} prompting before insertion, full local CRUD, favorites, restore defaults, and JSON import/export.',
+    added: [
+      '24 built-in Arabic and English prompt templates across Coding, Debugging, Translation, Writing, Studying, and Summarizing.',
+      'Category tabs (All, Favorites, 6 core categories, Custom), language filter (All / AR / EN), and live search.',
+      'Full template management: add, edit, duplicate, delete (inline confirm), favorite, and restore defaults (keep custom or reset all).',
+      'Dynamic {variable} detection and prompt modal asking for values with a live preview before inserting into the chat input.',
+      'Device persistence (localStorage) with validated JSON import (merge or replace) and Android-safe JSON export.',
+      'Quick access via the Prompts tab (sidebar & mobile bottom bar), chat empty state, and chat attach menu.',
+    ],
+    changed: [
+      'Expanded mobile bottom navigation to 5 compact tabs so Prompts is one tap away.',
+    ],
+    removed: [],
+  },
+  {
+    version: 'v2.10.0',
+    codename: 'Stage 4 — Image Generation (Runtime & IndexedDB)',
+    date: 'December 2026',
+    summary:
+      'Added Stage 4 Image Generation with runtime model detection across user APIs, IndexedDB binary storage so chat history never fills localStorage, Android-safe downloads, and strict failover limited to image-capable APIs.',
+    added: [
+      'Generate Image tool in the chat attach menu that detects image-capable models at runtime from configured APIs (zero hardcoded model names).',
+      'Clear Arabic explanation and disabled Generate control when no enabled API supports image generation (noting it may require a paid plan).',
+      'Prompt input, aspect ratio selector (1:1, 16:9, 9:16, 4:3, 3:4), loading state, fullscreen preview lightbox, and Android-compatible binary image download.',
+      'IndexedDB media storage storing image blobs outside localStorage, with automatic cleanup when deleting or clearing conversations.',
+      'Zero-logging POST /api/router/image endpoint with failover restricted strictly to image-capable APIs and clear Arabic/English quota & billing errors.',
+    ],
+    changed: [
+      'Model discovery retains image-capable models alongside generation and TTS models.',
+    ],
+    removed: [],
+  },
+  {
+    version: 'v2.9.0',
+    codename: 'Stage 3 — Tools Toggles & Capability Routing',
+    date: 'December 2026',
+    summary:
+      'Added Stage 3 Tools toggles in Controls: Google Search grounding with clickable sources, Code execution displaying code and output, and Structured JSON output with an editable JSON Schema and live validation.',
+    added: [
+      'Google Search grounding toggle with deduplicated clickable source links rendered cleanly under assistant replies.',
+      'Code execution toggle showing both executed code (with copy/download) and execution output status/result under replies.',
+      'Structured JSON output toggle with editable JSON Schema field, sample presets, live schema validation, and response JSON/schema validation badges.',
+      'Capability-based tool routing: each tool routes strictly to supporting APIs/models, disables unsupported toggles with a clear Arabic explanation, and enforces API-allowed tool combinations automatically.',
+      'Supported Tools override chips in Settings API Manager per API entry.',
+    ],
+    changed: [
+      'Server chat proxy forwards Gemini tools and responseJsonSchema/responseMimeType, streams grounding sources and code execution steps via SSE, and supports structured JSON on OpenAI-compatible providers.',
+    ],
+    removed: [],
+  },
+  {
+    version: 'v2.8.0',
+    codename: 'Stage 2 — Outputs (TTS, Downloads & Sandboxed Preview)',
+    date: 'December 2026',
+    summary:
+      'Added Stage 2 Outputs: Read Aloud (with Arabic support and Gemini TTS model fallback for Android WebView), Android-compatible downloads for code blocks and replies, and a strictly sandboxed live HTML/SVG preview modal.',
+    added: [
+      'Read Aloud (Play/Stop) on every assistant reply with automatic Arabic/English detection, preferring a runtime-discovered Gemini TTS model inside Android WebView when available and falling back to native speech synthesis.',
+      'Zero-logging POST /api/router/tts endpoint using the user’s Gemini API key with runtime TTS model discovery (no hardcoded model names).',
+      'Download button on every code block (with accurate file extensions across 30+ languages) and on every assistant reply (.md), supporting Android WebView Web Share save sheet, delayed-revoke Blob downloads, and data URI fallback.',
+      'Sandboxed live HTML and SVG preview modal with reload, mobile/desktop width toggle, download, copy, and strict scripts-only iframe isolation.',
+    ],
+    changed: [
+      'Updated model discovery to recognize TTS-capable Gemini models alongside generation models.',
+    ],
+    removed: [],
+  },
+  {
+    version: 'v2.7.0',
+    codename: 'Multimodal Inputs & Capability Routing',
+    date: 'December 2026',
+    summary:
+      'Added real multimodal Inputs (image upload, camera capture, PDF & text/code files, and direct voice audio recording) with strict capability-based routing across the multi-provider router and clear Android WebView permission handling.',
+    added: [
+      'Attachment menu in chat composer supporting image uploads (auto-compressed on mobile), camera capture (Android WebView compatible), PDF documents, text/code files, and uploaded audio files.',
+      'Real voice recorder using MediaRecorder that sends recorded audio directly to audio-capable models with live timer, cancel/attach controls, and inline playback.',
+      'Capability-based router filtering: image, PDF, and audio messages are routed exclusively to APIs/models that support those attachment types.',
+      'Supported Input Types selector (text, image, pdf, audio) in Settings API Manager, auto-populated from provider metadata and editable per API.',
+      'Clear Arabic and English permission guidance for Android WebView (microphone and camera access).',
+    ],
+    changed: [
+      'Conversation persistence strips heavy base64 binaries before saving to localStorage while keeping metadata and capped text content so storage quota never overflows.',
+      'Server proxy routes forward Gemini inlineData parts and OpenAI-compatible image_url/file/input_audio parts without logging keys or content.',
+    ],
+    removed: [],
+  },
   {
     version: 'v2.6.0',
     codename: 'Multi-Provider AI Router',
     date: 'December 2026',
-    isCurrent: true,
     summary:
       'Added a silent multi-provider AI router where unlimited user APIs (Gemini, Groq, OpenRouter, Mistral, and any OpenAI-compatible endpoint) cooperate behind one unified assistant with failover, shared project memory, seamless mid-stream continuation, and zero-logging security.',
     added: [

@@ -1,13 +1,18 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
+  AlertCircle,
+  Braces,
   CheckCircle2,
   Clock,
   Cpu,
+  Globe,
   MessageSquare,
   RotateCcw,
   Settings,
   Shield,
   SlidersHorizontal,
+  Terminal,
+  Wrench,
   XCircle,
 } from 'lucide-react';
 import {
@@ -17,9 +22,16 @@ import {
   SafetyThreshold,
   SharedProjectMemory,
   StudioSettings,
+  ToolsSettings,
 } from '../types/studio';
 import { TranslationBundle } from '../i18n/translations';
 import { getCooldownRemainingSec, getEffectiveApiStatus } from '../services/routerService';
+import {
+  DEFAULT_TOOLS_SETTINGS,
+  SAMPLE_JSON_SCHEMAS,
+  getPoolToolSupport,
+  validateJsonSchemaString,
+} from '../services/toolsService';
 import { SharedMemorySection } from './SharedMemorySection';
 
 interface ControlsScreenProps {
@@ -50,16 +62,74 @@ export const ControlsScreen: React.FC<ControlsScreenProps> = ({
   onOpenSettings,
 }) => {
   const isAr = settings.language === 'ar';
+  const [toolNote, setToolNote] = useState<{ ar: string; en: string } | null>(null);
   const enabledApis = routerApis.filter((a) => a.enabled && a.key.trim() && a.model.trim());
   const readyCount = enabledApis.filter((a) => getEffectiveApiStatus(a) === 'ready').length;
   const coolingCount = enabledApis.filter((a) => getEffectiveApiStatus(a) === 'cooling').length;
   const invalidCount = enabledApis.filter((a) => getEffectiveApiStatus(a) === 'invalid').length;
 
+  const tools: ToolsSettings = {
+    ...DEFAULT_TOOLS_SETTINGS,
+    ...(settings.tools || {}),
+  };
+  const poolTools = getPoolToolSupport(routerApis);
+  const schemaCheck = validateJsonSchemaString(tools.jsonSchema);
+
   const update = <K extends keyof StudioSettings>(key: K, value: StudioSettings[K]) => {
     onUpdateSettings({ ...settings, [key]: value });
   };
 
+  const updateTools = (patch: Partial<ToolsSettings>) => {
+    update('tools', { ...tools, ...patch });
+  };
+
+  const handleToggleSearch = () => {
+    if (!poolTools.supported.googleSearch && !tools.googleSearch) return;
+    const next = !tools.googleSearch;
+    if (next && tools.structuredJson) {
+      setToolNote({
+        ar: 'تم إيقاف JSON المنظم تلقائياً لأن الـ API لا يسمح بدمجه مع بحث Google.',
+        en: 'Structured JSON was turned off automatically because it cannot be combined with Google Search.',
+      });
+      updateTools({ googleSearch: true, structuredJson: false });
+    } else {
+      setToolNote(null);
+      updateTools({ googleSearch: next });
+    }
+  };
+
+  const handleToggleCodeExec = () => {
+    if (!poolTools.supported.codeExecution && !tools.codeExecution) return;
+    const next = !tools.codeExecution;
+    if (next && tools.structuredJson) {
+      setToolNote({
+        ar: 'تم إيقاف JSON المنظم تلقائياً لأن الـ API لا يسمح بدمجه مع تنفيذ الكود.',
+        en: 'Structured JSON was turned off automatically because it cannot be combined with Code execution.',
+      });
+      updateTools({ codeExecution: true, structuredJson: false });
+    } else {
+      setToolNote(null);
+      updateTools({ codeExecution: next });
+    }
+  };
+
+  const handleToggleStructuredJson = () => {
+    if (!poolTools.supported.structuredJson && !tools.structuredJson) return;
+    const next = !tools.structuredJson;
+    if (next && (tools.googleSearch || tools.codeExecution)) {
+      setToolNote({
+        ar: 'تم إيقاف بحث Google وتنفيذ الكود تلقائياً لأن الـ API لا يسمح بدمجهما مع JSON المنظم.',
+        en: 'Google Search and Code execution were turned off automatically because they cannot be combined with Structured JSON.',
+      });
+      updateTools({ structuredJson: true, googleSearch: false, codeExecution: false });
+    } else {
+      setToolNote(null);
+      updateTools({ structuredJson: next });
+    }
+  };
+
   const resetControls = () => {
+    setToolNote(null);
     onUpdateSettings({
       ...settings,
       systemInstruction: '',
@@ -71,6 +141,7 @@ export const ControlsScreen: React.FC<ControlsScreenProps> = ({
       streamResponses: true,
       enterToSend: true,
       showTimestamps: true,
+      tools: { ...DEFAULT_TOOLS_SETTINGS },
     });
   };
 
@@ -199,6 +270,246 @@ export const ControlsScreen: React.FC<ControlsScreenProps> = ({
           language={settings.language}
           onUpdateMemory={onUpdateSharedMemory}
         />
+
+        {/* Tools Toggles (Stage 3) */}
+        <section className="rounded-2xl bg-[var(--chikha-bg-card)] border border-[var(--chikha-border)] p-4 sm:p-5 space-y-3.5">
+          <div>
+            <div className="flex items-center gap-2 text-sm font-semibold text-[var(--chikha-text-primary)]">
+              <Wrench className="w-4 h-4 text-[var(--chikha-accent)]" />
+              <span>{isAr ? 'الأدوات (Tools)' : 'Tools'}</span>
+            </div>
+            <p className="text-xs text-[var(--chikha-text-secondary)] mt-1 leading-relaxed">
+              {isAr
+                ? 'كل أداة تُوجَّه تلقائياً فقط نحو المفاتيح والموديلات التي تدعمها.'
+                : 'Each tool routes strictly to APIs and models that support it.'}
+            </p>
+          </div>
+
+          {toolNote && (
+            <div className="flex items-start gap-2 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-[var(--chikha-text-primary)]">
+              <AlertCircle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+              <span>{isAr ? toolNote.ar : toolNote.en}</span>
+            </div>
+          )}
+
+          {/* Google Search Grounding */}
+          {(() => {
+            const supported = poolTools.supported.googleSearch;
+            const disabled = !supported && !tools.googleSearch;
+            return (
+              <div
+                className={`p-3 rounded-xl bg-[var(--chikha-bg-main)] border border-[var(--chikha-border)] space-y-1.5 ${
+                  disabled ? 'opacity-65' : ''
+                }`}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <Globe className="w-4 h-4 text-sky-400 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-medium text-[var(--chikha-text-primary)]">
+                        {isAr ? 'بحث Google (Grounding)' : 'Google Search Grounding'}
+                      </div>
+                      <p className="text-[11px] text-[var(--chikha-text-secondary)] leading-relaxed">
+                        {isAr
+                          ? 'يجلب معلومات محدّثة من الويب ويعرض مصادر قابلة للنقر تحت الرد.'
+                          : 'Retrieves live web info with clickable source links under replies.'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={tools.googleSearch}
+                    disabled={disabled}
+                    onClick={handleToggleSearch}
+                    className={`w-11 h-6 rounded-full transition-colors p-0.5 shrink-0 flex items-center disabled:cursor-not-allowed ${
+                      tools.googleSearch
+                        ? 'bg-gradient-to-r from-[#7C3AED] to-[#EC4899] justify-end'
+                        : 'bg-[var(--chikha-bg-elevated)] border border-[var(--chikha-border)] justify-start'
+                    }`}
+                  >
+                    <span className="block w-5 h-5 rounded-full bg-white shadow-sm" />
+                  </button>
+                </div>
+                {disabled && (
+                  <p className="text-[11px] text-amber-400">
+                    {isAr
+                      ? 'لا يوجد أي مفتاح مفعّل يدعم بحث Google حالياً.'
+                      : 'No enabled API currently supports Google Search grounding.'}
+                  </p>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* Code Execution */}
+          {(() => {
+            const supported = poolTools.supported.codeExecution;
+            const disabled = !supported && !tools.codeExecution;
+            return (
+              <div
+                className={`p-3 rounded-xl bg-[var(--chikha-bg-main)] border border-[var(--chikha-border)] space-y-1.5 ${
+                  disabled ? 'opacity-65' : ''
+                }`}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <Terminal className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-medium text-[var(--chikha-text-primary)]">
+                        {isAr ? 'تنفيذ الكود (Code Execution)' : 'Code Execution'}
+                      </div>
+                      <p className="text-[11px] text-[var(--chikha-text-secondary)] leading-relaxed">
+                        {isAr
+                          ? 'يشغّل كوداً برمجياً عند الحاجة ويعرض الكود والنتيجة الفعلية.'
+                          : 'Runs code server-side when needed and shows both code and output.'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={tools.codeExecution}
+                    disabled={disabled}
+                    onClick={handleToggleCodeExec}
+                    className={`w-11 h-6 rounded-full transition-colors p-0.5 shrink-0 flex items-center disabled:cursor-not-allowed ${
+                      tools.codeExecution
+                        ? 'bg-gradient-to-r from-[#7C3AED] to-[#EC4899] justify-end'
+                        : 'bg-[var(--chikha-bg-elevated)] border border-[var(--chikha-border)] justify-start'
+                    }`}
+                  >
+                    <span className="block w-5 h-5 rounded-full bg-white shadow-sm" />
+                  </button>
+                </div>
+                {disabled && (
+                  <p className="text-[11px] text-amber-400">
+                    {isAr
+                      ? 'لا يوجد أي مفتاح مفعّل يدعم تنفيذ الكود حالياً.'
+                      : 'No enabled API currently supports code execution.'}
+                  </p>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* Structured JSON Output */}
+          {(() => {
+            const supported = poolTools.supported.structuredJson;
+            const disabled = !supported && !tools.structuredJson;
+            return (
+              <div
+                className={`p-3 rounded-xl bg-[var(--chikha-bg-main)] border border-[var(--chikha-border)] space-y-2.5 ${
+                  disabled ? 'opacity-65' : ''
+                }`}
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <Braces className="w-4 h-4 text-[#EC4899] shrink-0 mt-0.5" />
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-medium text-[var(--chikha-text-primary)]">
+                        {isAr ? 'مخرجات JSON المنظمة' : 'Structured JSON Output'}
+                      </div>
+                      <p className="text-[11px] text-[var(--chikha-text-secondary)] leading-relaxed">
+                        {isAr
+                          ? 'يجبر الرد أن يكون JSON صالحاً مع إمكانية تحديد مخطط (Schema) والتحقق منه.'
+                          : 'Returns valid JSON output with an optional validated JSON Schema.'}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={tools.structuredJson}
+                    disabled={disabled}
+                    onClick={handleToggleStructuredJson}
+                    className={`w-11 h-6 rounded-full transition-colors p-0.5 shrink-0 flex items-center disabled:cursor-not-allowed ${
+                      tools.structuredJson
+                        ? 'bg-gradient-to-r from-[#7C3AED] to-[#EC4899] justify-end'
+                        : 'bg-[var(--chikha-bg-elevated)] border border-[var(--chikha-border)] justify-start'
+                    }`}
+                  >
+                    <span className="block w-5 h-5 rounded-full bg-white shadow-sm" />
+                  </button>
+                </div>
+
+                {disabled && (
+                  <p className="text-[11px] text-amber-400">
+                    {isAr
+                      ? 'لا يوجد أي مفتاح مفعّل يدعم مخرجات JSON المنظمة حالياً.'
+                      : 'No enabled API currently supports structured JSON output.'}
+                  </p>
+                )}
+
+                {tools.structuredJson && (
+                  <div className="pt-2 border-t border-[var(--chikha-border)] space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <label className="text-[11px] font-semibold text-[var(--chikha-text-primary)]">
+                        {isAr ? 'مخطط JSON (Schema اختياري)' : 'JSON Schema (optional)'}
+                      </label>
+                      <div className="flex flex-wrap items-center gap-1">
+                        {SAMPLE_JSON_SCHEMAS.map((preset) => (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => updateTools({ jsonSchema: preset.schema })}
+                            className="px-2 py-1 rounded-md border border-[var(--chikha-border)] bg-[var(--chikha-bg-card)] hover:border-[var(--chikha-accent)]/60 text-[10px] font-medium text-[var(--chikha-text-secondary)] hover:text-[var(--chikha-text-primary)]"
+                          >
+                            {isAr ? preset.labelAr : preset.labelEn}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <textarea
+                      rows={6}
+                      dir="ltr"
+                      spellCheck={false}
+                      value={tools.jsonSchema}
+                      onChange={(e) => updateTools({ jsonSchema: e.target.value })}
+                      placeholder={`{\n  "type": "object",\n  "properties": {\n    "answer": { "type": "string" }\n  },\n  "required": ["answer"]\n}`}
+                      className={`w-full px-3 py-2 rounded-xl bg-[var(--chikha-bg-card)] border text-xs font-mono text-[var(--chikha-text-primary)] placeholder:text-[var(--chikha-text-muted)] focus:outline-none leading-relaxed ${
+                        schemaCheck.valid
+                          ? 'border-[var(--chikha-border)] focus:border-[var(--chikha-accent)]'
+                          : 'border-rose-500/70 focus:border-rose-500'
+                      }`}
+                    />
+
+                    <div
+                      className={`flex items-start gap-1.5 text-[11px] ${
+                        schemaCheck.valid ? 'text-emerald-400' : 'text-rose-400'
+                      }`}
+                    >
+                      {schemaCheck.valid ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      ) : (
+                        <XCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                      )}
+                      <span>
+                        {schemaCheck.valid
+                          ? schemaCheck.isEmpty
+                            ? isAr
+                              ? 'JSON حر (بدون مخطط مقيِّد).'
+                              : 'Free JSON mode (no schema constraint).'
+                            : isAr
+                              ? 'المخطط صالح وسيتم التحقق من الرد وفقه.'
+                              : 'Valid JSON Schema — replies will be validated against it.'
+                          : isAr
+                            ? schemaCheck.errorAr
+                            : schemaCheck.errorEn}
+                      </span>
+                    </div>
+
+                    <p className="text-[10.5px] text-[var(--chikha-text-muted)]">
+                      {isAr
+                        ? 'ملاحظة: يمكن دمج بحث Google وتنفيذ الكود معاً، لكن لا يمكن دمجهما مع JSON المنظم.'
+                        : 'Note: Google Search and Code execution can be combined together, but not with Structured JSON.'}
+                    </p>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+        </section>
 
         {/* System Instructions */}
         <section className="rounded-2xl bg-[var(--chikha-bg-card)] border border-[var(--chikha-border)] p-4 sm:p-5 space-y-3">

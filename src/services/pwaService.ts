@@ -20,9 +20,25 @@ export function registerServiceWorker(onUpdate?: (state: PWAUpdateState) => void
     updateListeners.add(onUpdate);
   }
 
+  // In development mode, unregister any previously installed SW so Vite /src/* modules are never cached stale
+  if (!import.meta.env.PROD) {
+    navigator.serviceWorker
+      .getRegistrations()
+      .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+      .then(() => {
+        if ('caches' in window) {
+          return caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k))));
+        }
+      })
+      .catch(() => {
+        // Ignore cleanup errors
+      });
+    return;
+  }
+
   window.addEventListener('load', () => {
     navigator.serviceWorker
-      .register('/sw.js', { scope: '/' })
+      .register('/sw.js', { scope: '/', updateViaCache: 'none' })
       .then((registration) => {
         // Check if an updated worker is already waiting
         if (registration.waiting) {
@@ -61,7 +77,7 @@ export function registerServiceWorker(onUpdate?: (state: PWAUpdateState) => void
 function notifyUpdateAvailable() {
   const state: PWAUpdateState = {
     hasUpdate: true,
-    version: 'v2.6.0',
+    version: 'v2.11.0',
     applyUpdate: () => {
       if (waitingWorker) {
         waitingWorker.postMessage({ type: 'SKIP_WAITING' });
@@ -84,7 +100,7 @@ export function subscribeToPWAUpdates(callback: UpdateCallback): () => void {
   if (waitingWorker) {
     callback({
       hasUpdate: true,
-      version: 'v2.6.0',
+      version: 'v2.11.0',
       applyUpdate: () => {
         waitingWorker?.postMessage({ type: 'SKIP_WAITING' });
       },

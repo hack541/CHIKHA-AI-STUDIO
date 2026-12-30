@@ -8,6 +8,7 @@ import {
   SharedProjectMemory,
   StudioSettings,
 } from '../types/studio';
+import { DEFAULT_TOOLS_SETTINGS } from './toolsService';
 
 const CONVERSATIONS_KEY = 'chikha_ai_conversations_v2';
 const LEGACY_CONVERSATIONS_KEY = 'chikha_studio_conversations_v1';
@@ -35,6 +36,7 @@ export const DEFAULT_SETTINGS: StudioSettings = {
   streamResponses: true,
   enterToSend: true,
   showTimestamps: true,
+  tools: { ...DEFAULT_TOOLS_SETTINGS },
 };
 
 export const DEFAULT_SHARED_MEMORY: SharedProjectMemory = {
@@ -65,7 +67,27 @@ export function loadConversations(): Conversation[] {
 
 export function saveConversations(conversations: Conversation[]): void {
   try {
-    localStorage.setItem(CONVERSATIONS_KEY, JSON.stringify(conversations));
+    // Strip heavy binary base64 payloads so localStorage quota is never exceeded
+    const sanitized: Conversation[] = conversations.map((conv) => ({
+      ...conv,
+      messages: conv.messages.map((msg) => {
+        if (!msg.attachments || msg.attachments.length === 0) return msg;
+        return {
+          ...msg,
+          attachments: msg.attachments.map((att) => ({
+            id: att.id,
+            kind: att.kind,
+            name: att.name,
+            mimeType: att.mimeType,
+            size: att.size,
+            durationSec: att.durationSec,
+            textContent: att.textContent ? att.textContent.slice(0, 6000) : undefined,
+            // Omit large dataBase64 / previewUrl in persistent storage
+          })),
+        };
+      }),
+    }));
+    localStorage.setItem(CONVERSATIONS_KEY, JSON.stringify(sanitized));
   } catch {
     // Ignore storage quota errors
   }
@@ -115,6 +137,10 @@ export function loadSettings(): StudioSettings {
       safetySettings: {
         ...DEFAULT_SAFETY_SETTINGS,
         ...(parsed.safetySettings || {}),
+      },
+      tools: {
+        ...DEFAULT_TOOLS_SETTINGS,
+        ...(parsed.tools || {}),
       },
     };
   } catch {

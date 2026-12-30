@@ -1,4 +1,4 @@
-export type ScreenId = 'chat' | 'controls' | 'settings' | 'whats-new';
+export type ScreenId = 'chat' | 'prompts' | 'controls' | 'settings' | 'whats-new';
 
 export type LanguageCode = 'ar' | 'en';
 
@@ -47,6 +47,53 @@ export interface RuntimeGeminiModel {
   topK?: number;
   supportsGenerateContent: boolean;
   supportsImageGeneration: boolean;
+  supportsTts?: boolean;
+  inputModalities?: InputModality[];
+  supportedTools?: ToolCapability[];
+}
+
+export type ToolCapability = 'googleSearch' | 'codeExecution' | 'structuredJson';
+
+export interface ToolsSettings {
+  googleSearch: boolean;
+  codeExecution: boolean;
+  structuredJson: boolean;
+  jsonSchema: string;
+}
+
+export interface GroundingSource {
+  title: string;
+  url: string;
+}
+
+export interface CodeExecutionStep {
+  kind: 'code' | 'result';
+  language?: string;
+  code?: string;
+  outcome?: string;
+  output?: string;
+}
+
+export interface StructuredJsonStatus {
+  valid: boolean;
+  schemaApplied: boolean;
+  error?: string;
+}
+
+export type InputModality = 'text' | 'image' | 'pdf' | 'audio';
+
+export type AttachmentKind = 'image' | 'pdf' | 'text' | 'audio';
+
+export interface ChatAttachment {
+  id: string;
+  kind: AttachmentKind;
+  name: string;
+  mimeType: string;
+  size: number;
+  dataBase64?: string; // Raw base64 (no data: URL prefix) for image, pdf, audio
+  textContent?: string; // Decoded UTF-8 text for text/code files
+  durationSec?: number; // Recorded duration for audio attachments
+  previewUrl?: string; // Lightweight data URL for displaying image thumbnails
 }
 
 export interface ApiKeyTestStatus {
@@ -66,6 +113,14 @@ export interface ApiErrorInfo {
   retryAfterSec?: number;
 }
 
+export interface GeneratedImageMeta {
+  id: string; // Stored as Blob in IndexedDB (never base64 in localStorage)
+  mimeType: string;
+  prompt: string;
+  aspectRatio: string;
+  createdAt: number;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -75,6 +130,11 @@ export interface ChatMessage {
   isError?: boolean;
   rawError?: string;
   model?: string;
+  attachments?: ChatAttachment[];
+  groundingSources?: GroundingSource[];
+  codeExecutions?: CodeExecutionStep[];
+  jsonOutput?: StructuredJsonStatus;
+  generatedImages?: GeneratedImageMeta[];
 }
 
 export interface Conversation {
@@ -98,6 +158,7 @@ export interface StudioSettings {
   streamResponses: boolean;
   enterToSend: boolean;
   showTimestamps: boolean;
+  tools: ToolsSettings;
 }
 
 export interface ExtractedCodeBlock {
@@ -149,6 +210,8 @@ export interface RouterApiEntry {
   lastError?: string;
   lastTestedAt?: number;
   cachedModels?: RuntimeGeminiModel[];
+  supportedInputs?: InputModality[]; // Explicit user override or inferred from provider/model metadata
+  supportedTools?: ToolCapability[]; // Explicit user override or inferred from provider/model metadata
   autoRank?: Partial<Record<ApiStrength, CategoryRankScore>>;
 }
 
@@ -177,6 +240,7 @@ export type RouterLogEventType =
   | 'context_compacted'
   | 'all_unavailable'
   | 'auto_rank'
+  | 'image_gen'
   | 'test';
 
 export interface RouterLogEntry {
@@ -196,6 +260,10 @@ export interface RequestClassification {
   estimatedTokens: number;
   hasCode: boolean;
   hasImages: boolean;
+  hasPdf: boolean;
+  hasAudio: boolean;
+  requiredInputs: Array<'image' | 'pdf' | 'audio'>;
+  requiredTools: ToolCapability[];
   isLong: boolean;
 }
 
@@ -222,3 +290,27 @@ export interface AllUnavailableState {
   assistantPlaceholderId: string;
   historyForRequest: ChatMessage[];
 }
+
+// ---------- Prompt Library Types ----------
+
+export type PromptCategory =
+  | 'coding'
+  | 'debugging'
+  | 'translation'
+  | 'writing'
+  | 'studying'
+  | 'summarizing'
+  | 'custom';
+
+export interface PromptTemplate {
+  id: string;
+  title: string;
+  category: PromptCategory;
+  language: LanguageCode;
+  content: string;
+  isFavorite: boolean;
+  isDefault?: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookOpen,
   History,
   MessageSquare,
   Moon,
@@ -13,8 +14,11 @@ import {
 import {
   AllUnavailableState,
   ApiErrorInfo,
+  ChatAttachment,
   ChatMessage,
   Conversation,
+  GeneratedImageMeta,
+  PromptTemplate,
   RouterApiEntry,
   RouterLogEntry,
   ScreenId,
@@ -41,9 +45,18 @@ import {
   executeRoutedChat,
   updateSharedMemoryAfterTurn,
 } from './services/routerService';
+import {
+  clearAllGeneratedImages,
+  deleteGeneratedImages,
+} from './services/imageDbService';
+import {
+  loadPromptTemplates,
+  savePromptTemplates,
+} from './services/promptLibraryService';
 import { ChatScreen } from './components/ChatScreen';
 import { ControlsScreen } from './components/ControlsScreen';
 import { HistoryDrawer, HistoryList } from './components/HistoryDrawer';
+import { PromptLibraryScreen } from './components/PromptLibraryScreen';
 import { SettingsScreen } from './components/SettingsScreen';
 import { WhatsNewScreen } from './components/WhatsNewScreen';
 import { PWAInstallButton } from './components/PWAInstallButton';
@@ -91,6 +104,9 @@ export default function App() {
   const [routerApis, setRouterApis] = useState<RouterApiEntry[]>(() => loadRouterApis());
   const [routerLogs, setRouterLogs] = useState<RouterLogEntry[]>(() => loadRouterLogs());
   const [sharedMemory, setSharedMemory] = useState<SharedProjectMemory>(() => loadSharedMemory());
+  const [promptTemplates, setPromptTemplates] = useState<PromptTemplate[]>(() =>
+    loadPromptTemplates(),
+  );
   const [allUnavailable, setAllUnavailable] = useState<AllUnavailableState | null>(null);
 
   const [draftInput, setDraftInput] = useState('');
@@ -145,6 +161,7 @@ export default function App() {
   useEffect(() => saveRouterApis(routerApis), [routerApis]);
   useEffect(() => saveRouterLogs(routerLogs), [routerLogs]);
   useEffect(() => saveSharedMemory(sharedMemory), [sharedMemory]);
+  useEffect(() => savePromptTemplates(promptTemplates), [promptTemplates]);
 
   // Apply RTL/LTR language and dark/light theme on <html>
   useEffect(() => {
@@ -226,6 +243,27 @@ export default function App() {
               }),
             );
           },
+          onUpdateMeta: (meta) => {
+            setConversations((prev) =>
+              prev.map((c) => {
+                if (c.id !== targetConvId) return c;
+                return {
+                  ...c,
+                  updatedAt: Date.now(),
+                  messages: c.messages.map((m) =>
+                    m.id === assistantPlaceholderId
+                      ? {
+                          ...m,
+                          ...(meta.groundingSources ? { groundingSources: meta.groundingSources } : {}),
+                          ...(meta.codeExecutions ? { codeExecutions: meta.codeExecutions } : {}),
+                          ...(meta.jsonOutput ? { jsonOutput: meta.jsonOutput } : {}),
+                        }
+                      : m,
+                  ),
+                };
+              }),
+            );
+          },
           onUpdateApi: patchRouterApi,
           onLog: addRouterLog,
         });
@@ -268,7 +306,19 @@ export default function App() {
                 updatedAt: Date.now(),
                 messages: c.messages.map((m) =>
                   m.id === assistantPlaceholderId
-                    ? { ...m, content: resolvedText, isError: false, rawError: undefined }
+                    ? {
+                        ...m,
+                        content: resolvedText,
+                        isError: false,
+                        rawError: undefined,
+                        ...(result.groundingSources
+                          ? { groundingSources: result.groundingSources }
+                          : {}),
+                        ...(result.codeExecutions
+                          ? { codeExecutions: result.codeExecutions }
+                          : {}),
+                        ...(result.jsonOutput ? { jsonOutput: result.jsonOutput } : {}),
+                      }
                     : m,
                 ),
               };
@@ -374,9 +424,10 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [allUnavailable, isGenerating, runAssistantTurn]);
 
-  const handleSendMessage = async (text: string) => {
+  const handleSendMessage = async (text: string, attachments?: ChatAttachment[]) => {
     const trimmed = text.trim();
-    if (!trimmed || !activeConversation) return;
+    const hasAtts = Boolean(attachments && attachments.length > 0);
+    if ((!trimmed && !hasAtts) || !activeConversation) return;
 
     const now = Date.now();
     const userMsg: ChatMessage = {
@@ -384,6 +435,7 @@ export default function App() {
       role: 'user',
       content: trimmed,
       createdAt: now,
+      ...(hasAtts ? { attachments } : {}),
     };
 
     const assistantMsg: ChatMessage = {
@@ -394,7 +446,8 @@ export default function App() {
     };
 
     const isFirstMessage = activeConversation.messages.length === 0;
-    const nextTitle = isFirstMessage ? trimmed.slice(0, 42) : activeConversation.title;
+    const fallbackTitle = attachments?.[0]?.name || (settings.language === 'ar' ? 'رسالة بمرفق' : 'Attachment message');
+    const nextTitle = isFirstMessage ? (trimmed || fallbackTitle).slice(0, 42) : activeConversation.title;
     const historyForApi = [...activeConversation.messages, userMsg];
 
     setConversations((prev) =>
@@ -514,7 +567,49 @@ export default function App() {
     );
   };
 
+  const handleImageGenerated = useCallback(
+    (meta: GeneratedImageMeta) => {
+      const userMsg: ChatMessage = {
+        id: createId('msg_u'),
+        role: 'user',
+        content: meta.prompt,
+        createdAt: meta.createdAt,
+      };
+      const assistantMsg: ChatMessage = {
+        id: createId('msg_a'),
+        role: 'assistant',
+        content: '',
+        createdAt: meta.createdAt + 1,
+        generatedImages: [meta],
+      };
+
+      setConversations((prev) =>
+        prev.map((c) => {
+          if (c.id !== activeConversationId) return c;
+          const isFirst = c.messages.length === 0;
+          return {
+            ...c,
+            title: isFirst ? meta.prompt.slice(0, 38) : c.title,
+            updatedAt: Date.now(),
+            messages: [...c.messages, userMsg, assistantMsg],
+          };
+        }),
+      );
+    },
+    [activeConversationId],
+  );
+
   const handleDeleteConversation = (id: string) => {
+    const target = conversations.find((c) => c.id === id);
+    if (target) {
+      const imageIds = target.messages.flatMap(
+        (m) => m.generatedImages?.map((img) => img.id) || [],
+      );
+      if (imageIds.length > 0) {
+        void deleteGeneratedImages(imageIds);
+      }
+    }
+
     setConversations((prev) => {
       const remaining = prev.filter((c) => c.id !== id);
       if (remaining.length === 0) {
@@ -531,6 +626,7 @@ export default function App() {
 
   const handleClearAllHistory = () => {
     if (isGenerating) handleStopGeneration();
+    void clearAllGeneratedImages();
     setAllUnavailable(null);
     const fresh = makeEmptyConversation(t.history.defaultTitle);
     setConversations([fresh]);
@@ -551,6 +647,11 @@ export default function App() {
       theme: prev.theme === 'dark' ? 'light' : 'dark',
     }));
   };
+
+  const handleUsePromptTemplate = useCallback((resolvedPrompt: string) => {
+    setDraftInput((prev) => (prev.trim() ? `${prev.trim()}\n\n${resolvedPrompt}` : resolvedPrompt));
+    setActiveScreen('chat');
+  }, []);
 
   return (
     <div className="h-dvh w-full flex flex-col md:flex-row overflow-hidden bg-[var(--chikha-bg-main)] text-[var(--chikha-text-primary)]">
@@ -580,6 +681,7 @@ export default function App() {
           {(
             [
               { id: 'chat' as const, label: t.nav.chat, Icon: MessageSquare },
+              { id: 'prompts' as const, label: t.nav.prompts, Icon: BookOpen },
               { id: 'controls' as const, label: t.nav.controls, Icon: SlidersHorizontal },
               { id: 'settings' as const, label: t.nav.settings, Icon: Settings },
               { id: 'whats-new' as const, label: t.nav.whatsNew, Icon: Sparkles },
@@ -740,6 +842,7 @@ export default function App() {
               errorInfo={errorInfo}
               allUnavailable={allUnavailable}
               settings={settings}
+              routerApis={routerApis}
               hasConfiguredApi={hasConfiguredApi}
               t={t}
               onSend={handleSendMessage}
@@ -749,6 +852,34 @@ export default function App() {
               onDismissError={() => setErrorInfo(null)}
               onCancelAutoRetry={() => setAllUnavailable(null)}
               onOpenSettings={() => setActiveScreen('settings')}
+              onOpenControls={() => setActiveScreen('controls')}
+              onOpenPrompts={() => setActiveScreen('prompts')}
+              onDisableTool={(tool) =>
+                setSettings((prev) => ({
+                  ...prev,
+                  tools: {
+                    ...(prev.tools || {
+                      googleSearch: false,
+                      codeExecution: false,
+                      structuredJson: false,
+                      jsonSchema: '',
+                    }),
+                    [tool]: false,
+                  },
+                }))
+              }
+              onImageGenerated={handleImageGenerated}
+              onUpdateApi={patchRouterApi}
+              onAddLog={addRouterLog}
+            />
+          )}
+
+          {activeScreen === 'prompts' && (
+            <PromptLibraryScreen
+              templates={promptTemplates}
+              language={settings.language}
+              onUpdateTemplates={setPromptTemplates}
+              onUsePrompt={handleUsePromptTemplate}
             />
           )}
 
@@ -787,15 +918,16 @@ export default function App() {
           )}
         </main>
 
-        {/* Mobile Bottom Navigation (4 clean tabs, safe-area inset aware) */}
+        {/* Mobile Bottom Navigation (5 clean tabs, safe-area inset aware) */}
         <nav
           aria-label="Mobile navigation"
-          className="md:hidden bottom-nav-safe bg-[var(--chikha-bg-secondary)] border-t border-[var(--chikha-border)] grid grid-cols-4 items-center shrink-0 z-20"
+          className="md:hidden bottom-nav-safe bg-[var(--chikha-bg-secondary)] border-t border-[var(--chikha-border)] grid grid-cols-5 items-center shrink-0 z-20"
         >
           {(
             [
               { id: 'chat' as const, label: t.nav.chat, Icon: MessageSquare },
               { id: 'history' as const, label: t.nav.history, Icon: History },
+              { id: 'prompts' as const, label: t.nav.prompts, Icon: BookOpen },
               { id: 'controls' as const, label: t.nav.controls, Icon: SlidersHorizontal },
               { id: 'settings' as const, label: t.nav.settings, Icon: Settings },
             ]

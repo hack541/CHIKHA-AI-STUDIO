@@ -1,26 +1,48 @@
 import React, { useState } from 'react';
-import { Check, Copy } from 'lucide-react';
+import { Check, Copy, Download, Eye } from 'lucide-react';
+import {
+  buildCodeFilename,
+  downloadTextFile,
+  getFileMetaForLanguage,
+  isPreviewableLanguage,
+} from '../services/outputService';
 
 interface MarkdownRendererProps {
   content: string;
   copyLabel?: string;
   copiedLabel?: string;
+  downloadLabel?: string;
+  downloadedLabel?: string;
+  previewLabel?: string;
+  onPreviewCode?: (language: string, code: string) => void;
 }
 
 interface CodeBlockCardProps {
   language: string;
   code: string;
+  codeIndex: number;
   copyLabel: string;
   copiedLabel: string;
+  downloadLabel: string;
+  downloadedLabel: string;
+  previewLabel: string;
+  onPreviewCode?: (language: string, code: string) => void;
 }
 
 const CodeBlockCard: React.FC<CodeBlockCardProps> = ({
   language,
   code,
+  codeIndex,
   copyLabel,
   copiedLabel,
+  downloadLabel,
+  downloadedLabel,
+  previewLabel,
+  onPreviewCode,
 }) => {
   const [copied, setCopied] = useState(false);
+  const [downloaded, setDownloaded] = useState(false);
+  const canPreview = Boolean(onPreviewCode && isPreviewableLanguage(language));
 
   const handleCopy = async () => {
     try {
@@ -46,27 +68,69 @@ const CodeBlockCard: React.FC<CodeBlockCardProps> = ({
     }
   };
 
+  const handleDownload = async () => {
+    const { mime } = getFileMetaForLanguage(language);
+    const filename = buildCodeFilename(language, codeIndex);
+    const result = await downloadTextFile(filename, code, mime);
+    if (result.ok) {
+      setDownloaded(true);
+      setTimeout(() => setDownloaded(false), 1800);
+    }
+  };
+
   return (
     <div
       dir="ltr"
       className="my-3 rounded-xl overflow-hidden border border-[var(--chikha-border)] bg-[var(--chikha-code-bg)] text-start"
     >
-      <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[#161227] border-b border-white/10">
+      <div className="flex flex-wrap items-center justify-between gap-1.5 px-3 py-2 bg-[#161227] border-b border-white/10">
         <span className="font-mono text-xs text-[#C8BED9] truncate">
           {language || 'text'}
         </span>
-        <button
-          type="button"
-          onClick={handleCopy}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium text-[#E4DDF4] hover:bg-white/10 transition-colors min-h-[30px] whitespace-nowrap shrink-0"
-        >
-          {copied ? (
-            <Check className="w-3.5 h-3.5 text-emerald-400" />
-          ) : (
-            <Copy className="w-3.5 h-3.5" />
+        <div className="flex items-center gap-1 shrink-0">
+          {canPreview && (
+            <button
+              type="button"
+              onClick={() => onPreviewCode?.(language, code)}
+              title={previewLabel}
+              aria-label={previewLabel}
+              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/25 transition-colors min-h-[28px] whitespace-nowrap shrink-0"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>{previewLabel}</span>
+            </button>
           )}
-          <span>{copied ? copiedLabel : copyLabel}</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => void handleDownload()}
+            title={downloadLabel}
+            aria-label={downloadLabel}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium text-[#E4DDF4] hover:bg-white/10 transition-colors min-h-[28px] whitespace-nowrap shrink-0"
+          >
+            {downloaded ? (
+              <Check className="w-3.5 h-3.5 text-emerald-400" />
+            ) : (
+              <Download className="w-3.5 h-3.5" />
+            )}
+            <span className="hidden sm:inline">
+              {downloaded ? downloadedLabel : downloadLabel}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={handleCopy}
+            title={copyLabel}
+            aria-label={copyLabel}
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-medium text-[#E4DDF4] hover:bg-white/10 transition-colors min-h-[28px] whitespace-nowrap shrink-0"
+          >
+            {copied ? (
+              <Check className="w-3.5 h-3.5 text-emerald-400" />
+            ) : (
+              <Copy className="w-3.5 h-3.5" />
+            )}
+            <span>{copied ? copiedLabel : copyLabel}</span>
+          </button>
+        </div>
       </div>
       <pre className="p-3.5 overflow-x-auto text-[13px] leading-relaxed font-mono text-[#EFEBF8]">
         <code>{code}</code>
@@ -325,6 +389,10 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
   content,
   copyLabel = 'Copy',
   copiedLabel = 'Copied',
+  downloadLabel = 'Download',
+  downloadedLabel = 'Saved',
+  previewLabel = 'Preview',
+  onPreviewCode,
 }) => {
   const parts: Array<{ type: 'text' | 'code'; value: string; lang?: string }> = [];
   const fenceRegex = /```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g;
@@ -355,26 +423,37 @@ export const MarkdownRenderer: React.FC<MarkdownRendererProps> = ({
     }
   }
 
+  let codeCounter = 0;
+
   return (
     <div
       dir="auto"
       className="text-[14.5px] leading-relaxed text-[var(--chikha-text-primary)] space-y-1"
     >
-      {parts.map((part, idx) =>
-        part.type === 'code' ? (
-          <CodeBlockCard
-            key={`cb_${idx}`}
-            language={part.lang || 'text'}
-            code={part.value}
-            copyLabel={copyLabel}
-            copiedLabel={copiedLabel}
-          />
-        ) : (
+      {parts.map((part, idx) => {
+        if (part.type === 'code') {
+          codeCounter += 1;
+          return (
+            <CodeBlockCard
+              key={`cb_${idx}`}
+              language={part.lang || 'text'}
+              code={part.value}
+              codeIndex={codeCounter}
+              copyLabel={copyLabel}
+              copiedLabel={copiedLabel}
+              downloadLabel={downloadLabel}
+              downloadedLabel={downloadedLabel}
+              previewLabel={previewLabel}
+              onPreviewCode={onPreviewCode}
+            />
+          );
+        }
+        return (
           <React.Fragment key={`txt_${idx}`}>
             {renderTextSegment(part.value, idx)}
           </React.Fragment>
-        ),
-      )}
+        );
+      })}
     </div>
   );
 };
