@@ -34,7 +34,7 @@ jobs:
         run: |
           mkdir $RUNNER_TEMP/app && cd $RUNNER_TEMP/app
           npm init -y
-          npm install @capacitor/core@8 @capacitor/cli@8 @capacitor/android@8
+          npm install @capacitor/core@8 @capacitor/cli@8 @capacitor/android@8 @capacitor/local-notifications@8
           mkdir www
           echo '<h1>CHIKHA</h1>' > www/index.html
           cat > capacitor.config.json <<'EOF'
@@ -46,6 +46,13 @@ jobs:
           }
           EOF
           npx cap add android
+
+          PERMS=""
+          for p in CAMERA RECORD_AUDIO MODIFY_AUDIO_SETTINGS ACCESS_COARSE_LOCATION ACCESS_FINE_LOCATION POST_NOTIFICATIONS; do
+            PERMS="$PERMS<uses-permission android:name=\"android.permission.$p\" />"
+          done
+          PERMS="$PERMS<uses-feature android:name=\"android.hardware.camera\" android:required=\"false\" />"
+          sed -i "s#</manifest>#$PERMS</manifest>#" android/app/src/main/AndroidManifest.xml
 
           ICON=$(find $GITHUB_WORKSPACE/public -name '*512*.png' | head -n 1)
           if [ -n "$ICON" ]; then
