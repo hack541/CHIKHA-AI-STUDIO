@@ -7,6 +7,7 @@ export interface TranslationBundle {
     files: string;
     code: string;
     settings: string;
+    whatsNew: string;
   };
   chat: {
     newChat: string;
@@ -92,6 +93,7 @@ const en: TranslationBundle = {
     files: 'Files',
     code: 'Code',
     settings: 'Settings',
+    whatsNew: "What's New",
   },
   chat: {
     newChat: 'New Chat',
@@ -177,6 +179,7 @@ const ar: TranslationBundle = {
     files: 'الملفات',
     code: 'الأكواد',
     settings: 'الإعدادات',
+    whatsNew: 'ما الجديد',
   },
   chat: {
     newChat: 'محادثة جديدة',
@@ -262,6 +265,7 @@ const fr: TranslationBundle = {
     files: 'Fichiers',
     code: 'Code',
     settings: 'Paramètres',
+    whatsNew: 'Nouveautés',
   },
   chat: {
     newChat: 'Nouveau chat',
@@ -347,6 +351,7 @@ const es: TranslationBundle = {
     files: 'Archivos',
     code: 'Código',
     settings: 'Ajustes',
+    whatsNew: 'Novedades',
   },
   chat: {
     newChat: 'Nuevo chat',

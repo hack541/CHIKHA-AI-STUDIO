@@ -1,5 +1,6 @@
 import dotenv from 'dotenv';
 import express from 'express';
+import type { Request, Response } from 'express';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -11,8 +12,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const PORT = Number(process.env.PORT || 3000);
-const ALLOWED_MODELS = new Set(['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-helium']);
-const ALLOWED_THINKING = new Set(['minimal', 'low', 'medium', 'high']);
+
+export type ApiProvider = 'gemini' | 'openai' | 'anthropic' | 'openrouter';
 
 interface AttachmentPayload {
   id: string;
@@ -20,8 +21,8 @@ interface AttachmentPayload {
   mimeType: string;
   size: number;
   kind: 'image' | 'document' | 'text';
-  data?: string; // base64 without data: prefix for binary/image/pdf
-  textContent?: string; // decoded text for code/text/md/json/csv
+  data?: string; // base64 without data: prefix
+  textContent?: string;
 }
 
 interface IncomingMessage {
@@ -33,53 +34,93 @@ interface IncomingMessage {
 interface ChatRequestBody {
   messages: IncomingMessage[];
   model?: string;
+  provider?: ApiProvider;
+  apiKey?: string;
   thinkingLevel?: string;
   systemInstruction?: string;
   language?: string;
   stream?: boolean;
 }
 
-function getAiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
-    return null;
+function detectProvider(model?: string, explicitProvider?: ApiProvider): ApiProvider {
+  if (explicitProvider && ['gemini', 'openai', 'anthropic', 'openrouter'].includes(explicitProvider)) {
+    return explicitProvider;
   }
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-  });
+  if (!model) return 'gemini';
+  const m = model.toLowerCase();
+  if (m.startsWith('gemini')) return 'gemini';
+  if (m.startsWith('gpt') || m.startsWith('o1') || m.startsWith('o3')) return 'openai';
+  if (m.startsWith('claude')) return 'anthropic';
+  if (m.includes('/') || m.includes('deepseek') || m.includes('llama')) return 'openrouter';
+  return 'gemini';
 }
 
-function formatGeminiError(err: unknown): { status: number; message: string } {
+function formatErrorMessage(err: unknown, provider: ApiProvider): { status: number; message: string } {
   const raw = err instanceof Error ? err.message : String(err);
   const statusMatch = raw.match(/\b(400|401|403|404|429|500|502|503)\b/);
   const parsedStatus = statusMatch ? Number(statusMatch[1]) : 500;
 
-  if (raw.includes('PERMISSION_DENIED') || raw.includes('API_KEY_INVALID') || parsedStatus === 401 || parsedStatus === 403) {
+  if (
+    raw.includes('PERMISSION_DENIED') ||
+    raw.includes('API_KEY_INVALID') ||
+    raw.includes('invalid_api_key') ||
+    raw.includes('Authentication') ||
+    parsedStatus === 401 ||
+    parsedStatus === 403
+  ) {
     return {
-      status: 403,
-      message: 'API authentication failed. Please verify your GEMINI_API_KEY in Settings > Secrets.',
+      status: 401,
+      message: `Invalid or unauthorized ${provider.toUpperCase()} API key. Please check or re-enter your key in Settings > API Keys.`,
     };
   }
-  if (raw.includes('RESOURCE_EXHAUSTED') || parsedStatus === 429) {
+
+  if (raw.includes('RESOURCE_EXHAUSTED') || raw.includes('rate_limit') || parsedStatus === 429) {
     return {
       status: 429,
-      message: 'Rate limit or quota reached. Please wait a moment and try again, or switch models in Settings.',
+      message: `${provider.toUpperCase()} rate limit or quota exceeded. Please try again shortly or switch keys.`,
     };
   }
+
   if (raw.includes('NOT_FOUND') || parsedStatus === 404) {
     return {
       status: 404,
-      message: 'Requested AI model endpoint was not found. Please switch models in the header.',
+      message: `The requested model was not found on ${provider.toUpperCase()}. Please select a supported model.`,
     };
   }
+
   return {
     status: parsedStatus >= 400 && parsedStatus < 600 ? parsedStatus : 500,
-    message: raw || 'Unable to reach AI service. Please try again.',
+    message: raw || `Unable to reach ${provider.toUpperCase()} service. Please verify your connection.`,
   };
 }
 
-function buildContentBlocks(msg: IncomingMessage) {
+function buildSystemPrompt(customInstruction?: string, language?: string): string {
+  const languageNames: Record<string, string> = {
+    en: 'English',
+    ar: 'Arabic',
+    fr: 'French',
+    es: 'Spanish',
+  };
+  const langLabel = language && languageNames[language] ? languageNames[language] : 'English';
+
+  const base = [
+    'You are CHIKHA AI, the intelligent assistant inside CHIKHA AI STUDIO 2027.',
+    'Provide clear, accurate, well-structured responses using Markdown.',
+    'When writing code, always use fenced code blocks with an explicit language tag (e.g., ```tsx, ```html, ```ts, ```python, ```css).',
+    'When building self-contained UI previews or web prototypes, prefer complete single-file ```html blocks so users can launch them immediately in the Live Preview screen.',
+    language && language !== 'en'
+      ? `Respond primarily in ${langLabel} unless the user explicitly asks for another language or writes code.`
+      : 'Respond in the same language as the user message.',
+  ];
+
+  if (customInstruction && customInstruction.trim()) {
+    base.push(`User Studio Instructions:\n${customInstruction.trim()}`);
+  }
+
+  return base.join('\n\n');
+}
+
+function buildGeminiContentBlocks(msg: IncomingMessage) {
   const blocks: Array<Record<string, unknown>> = [];
 
   if (msg.attachments && msg.attachments.length > 0) {
@@ -126,189 +167,550 @@ function buildContentBlocks(msg: IncomingMessage) {
   return blocks;
 }
 
-function buildSystemPrompt(customInstruction?: string, language?: string): string {
-  const languageNames: Record<string, string> = {
-    en: 'English',
-    ar: 'Arabic',
-    fr: 'French',
-    es: 'Spanish',
-  };
-  const langLabel = language && languageNames[language] ? languageNames[language] : 'English';
-
-  const base = [
-    'You are CHIKHA AI, the intelligent assistant inside CHIKHA AI STUDIO 2027.',
-    'Provide clear, accurate, well-structured responses using Markdown.',
-    'When writing code, always use fenced code blocks with an explicit language tag (e.g., ```tsx, ```html, ```ts, ```python, ```css).',
-    'When building self-contained UI previews or web prototypes, prefer complete single-file ```html blocks so users can launch them immediately in the Live Preview screen.',
-    language && language !== 'en'
-      ? `Respond primarily in ${langLabel} unless the user explicitly asks for another language or writes code.`
-      : 'Respond in the same language as the user message.',
-  ];
-
-  if (customInstruction && customInstruction.trim()) {
-    base.push(`User Studio Instructions:\n${customInstruction.trim()}`);
+function buildStandardTextPrompt(msg: IncomingMessage): string {
+  let text = msg.content || '';
+  if (msg.attachments && msg.attachments.length > 0) {
+    const attTexts = msg.attachments.map((att) => {
+      if (att.textContent) {
+        return `[Attached file: ${att.name}]\n\`\`\`\n${att.textContent}\n\`\`\``;
+      }
+      return `[Attached file: ${att.name} (${att.kind})]`;
+    });
+    text = `${attTexts.join('\n\n')}\n\n${text}`.trim();
   }
-
-  return base.join('\n\n');
+  return text || 'Hello';
 }
 
 async function createServer() {
   const app = express();
   app.use(express.json({ limit: '25mb' }));
 
+  // Health check endpoint
   app.get('/api/health', (_req, res) => {
-    const ai = getAiClient();
     res.json({
       ok: true,
       app: 'CHIKHA AI STUDIO 2027',
-      configured: Boolean(ai),
-      models: ['gemini-3.5-flash-lite', 'gemini-4-hydrogen', 'gemini-helium'],
+      version: 'v2.4.0',
+      byok: true,
+      supportedProviders: ['gemini', 'openai', 'anthropic', 'openrouter'],
+      defaultModels: {
+        gemini: 'gemini-3.5-flash-lite',
+        openai: 'gpt-4o-mini',
+        anthropic: 'claude-3-5-haiku-20241022',
+        openrouter: 'deepseek/deepseek-r1',
+      },
     });
   });
 
-  app.post('/api/chat', async (req, res) => {
-    const ai = getAiClient();
-    if (!ai) {
-      res.status(503).json({
-        error: 'GEMINI_API_KEY is not configured. Add your key in the Settings > Secrets panel to enable live AI responses.',
-      });
+  // Verify Key Endpoint - Tests user's API key without storing or logging it
+  app.post('/api/verify-key', async (req: Request, res: Response) => {
+    const { provider, apiKey } = req.body as { provider?: ApiProvider; apiKey?: string };
+
+    if (!provider || !apiKey || !apiKey.trim()) {
+      res.status(400).json({ ok: false, error: 'Provider and apiKey are required.' });
       return;
     }
 
+    const cleanKey = apiKey.trim();
+
+    try {
+      if (provider === 'gemini') {
+        const ai = new GoogleGenAI({
+          apiKey: cleanKey,
+          httpOptions: { headers: { 'User-Agent': 'chikha-studio' } },
+        });
+        // Test lightweight interaction
+        await ai.interactions.create({
+          model: 'gemini-3.5-flash-lite',
+          input: 'Say ok',
+          generation_config: { max_output_tokens: 5 },
+          store: false,
+        });
+        res.json({ ok: true, provider: 'gemini', message: 'Gemini API key is valid and connected.' });
+        return;
+      }
+
+      if (provider === 'openai') {
+        const response = await fetch('https://api.openai.com/v1/models', {
+          headers: { Authorization: `Bearer ${cleanKey}` },
+        });
+        if (response.ok) {
+          res.json({ ok: true, provider: 'openai', message: 'OpenAI API key is valid.' });
+        } else {
+          const errData = await response.json().catch(() => ({}));
+          const msg = (errData as { error?: { message?: string } })?.error?.message || `HTTP ${response.status}`;
+          res.status(401).json({ ok: false, error: msg });
+        }
+        return;
+      }
+
+      if (provider === 'anthropic') {
+        const response = await fetch('https://api.anthropic.com/v1/messages', {
+          method: 'POST',
+          headers: {
+            'x-api-key': cleanKey,
+            'anthropic-version': '2023-06-01',
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            model: 'claude-3-5-haiku-20241022',
+            max_tokens: 5,
+            messages: [{ role: 'user', content: 'hi' }],
+          }),
+        });
+        if (response.ok) {
+          res.json({ ok: true, provider: 'anthropic', message: 'Anthropic API key is valid.' });
+        } else {
+          const errData = await response.json().catch(() => ({}));
+          const msg = (errData as { error?: { message?: string } })?.error?.message || `HTTP ${response.status}`;
+          res.status(401).json({ ok: false, error: msg });
+        }
+        return;
+      }
+
+      if (provider === 'openrouter') {
+        const response = await fetch('https://openrouter.ai/api/v1/auth/key', {
+          headers: { Authorization: `Bearer ${cleanKey}` },
+        });
+        if (response.ok) {
+          const data = await response.json().catch(() => ({}));
+          const limit = (data as { data?: { limit_remaining?: number } })?.data?.limit_remaining;
+          res.json({
+            ok: true,
+            provider: 'openrouter',
+            message: limit !== undefined ? `OpenRouter key valid (credit: $${limit})` : 'OpenRouter key valid.',
+          });
+        } else {
+          res.status(401).json({ ok: false, error: 'Invalid OpenRouter API key.' });
+        }
+        return;
+      }
+
+      res.status(400).json({ ok: false, error: `Unsupported provider: ${provider}` });
+    } catch (err) {
+      const formatted = formatErrorMessage(err, provider);
+      res.status(formatted.status).json({ ok: false, error: formatted.message });
+    }
+  });
+
+  // Chat Endpoint - BYOK Multi-provider with streaming
+  app.post('/api/chat', async (req: Request, res: Response) => {
     const body = req.body as ChatRequestBody | undefined;
     if (!body || !Array.isArray(body.messages) || body.messages.length === 0) {
       res.status(400).json({ error: 'Messages array is required.' });
       return;
     }
 
-    const requestedModel = typeof body.model === 'string' && ALLOWED_MODELS.has(body.model)
-      ? body.model
-      : 'gemini-3.5-flash-lite';
+    const provider = detectProvider(body.model, body.provider);
+    const userApiKey =
+      (body.apiKey && body.apiKey.trim()) ||
+      (typeof req.headers['x-api-key'] === 'string' && req.headers['x-api-key'].trim()) ||
+      '';
 
-    let thinkingLevel = typeof body.thinkingLevel === 'string' && ALLOWED_THINKING.has(body.thinkingLevel)
-      ? body.thinkingLevel
-      : 'low';
-
-    // gemini-4-hydrogen does not support 'minimal' thinking_level
-    if (requestedModel === 'gemini-4-hydrogen' && thinkingLevel === 'minimal') {
-      thinkingLevel = 'low';
+    if (!userApiKey) {
+      res.status(401).json({
+        error: `No API key provided for ${provider.toUpperCase()}. Please configure your personal key in Settings > API Keys.`,
+        code: 'API_KEY_REQUIRED',
+        provider,
+      });
+      return;
     }
+
+    const requestedModel =
+      body.model?.trim() ||
+      (provider === 'gemini'
+        ? 'gemini-3.5-flash-lite'
+        : provider === 'openai'
+          ? 'gpt-4o-mini'
+          : provider === 'anthropic'
+            ? 'claude-3-5-haiku-20241022'
+            : 'deepseek/deepseek-r1');
 
     const systemInstruction = buildSystemPrompt(body.systemInstruction, body.language);
     const useStream = body.stream !== false;
 
-    const turns = body.messages
-      .filter((m) => m && (m.role === 'user' || m.role === 'assistant'))
-      .map((m) => {
-        if (m.role === 'user') {
-          return {
-            type: 'user_input' as const,
-            content: buildContentBlocks(m),
-          };
-        }
-        return {
-          type: 'model_output' as const,
-          content: [{ type: 'text' as const, text: m.content || '' }],
-        };
+    // Handle Gemini Provider
+    if (provider === 'gemini') {
+      const ai = new GoogleGenAI({
+        apiKey: userApiKey,
+        httpOptions: { headers: { 'User-Agent': 'chikha-studio' } },
       });
 
-    if (turns.length === 0) {
-      res.status(400).json({ error: 'At least one valid message is required.' });
-      return;
-    }
+      let thinkingLevel =
+        typeof body.thinkingLevel === 'string' && ['minimal', 'low', 'medium', 'high'].includes(body.thinkingLevel)
+          ? body.thinkingLevel
+          : 'low';
 
-    const inputPayload =
-      turns.length === 1 && turns[0].type === 'user_input'
-        ? turns[0].content
-        : turns;
+      if (requestedModel === 'gemini-4-hydrogen' && thinkingLevel === 'minimal') {
+        thinkingLevel = 'low';
+      }
 
-    if (!useStream) {
-      try {
-        const interaction = await ai.interactions.create({
-          model: requestedModel,
-          input: inputPayload as never,
-          system_instruction: systemInstruction,
-          generation_config: { thinking_level: thinkingLevel },
-          store: false,
+      const turns = body.messages
+        .filter((m) => m && (m.role === 'user' || m.role === 'assistant'))
+        .map((m) => {
+          if (m.role === 'user') {
+            return {
+              type: 'user_input' as const,
+              content: buildGeminiContentBlocks(m),
+            };
+          }
+          return {
+            type: 'model_output' as const,
+            content: [{ type: 'text' as const, text: m.content || '' }],
+          };
         });
-        res.json({
-          text: interaction.output_text ?? '',
-          model: requestedModel,
-        });
-      } catch (err) {
-        const formatted = formatGeminiError(err);
-        res.status(formatted.status).json({ error: formatted.message });
-      }
-      return;
-    }
 
-    // SSE streaming mode with Keep-Alive Heartbeat to prevent reverse-proxy idle disconnects
-    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-cache, no-transform');
-    res.setHeader('Connection', 'keep-alive');
-    res.flushHeaders?.();
+      const inputPayload =
+        turns.length === 1 && turns[0].type === 'user_input'
+          ? turns[0].content
+          : turns;
 
-    // Send immediate initial handshake and status
-    res.write(`data: ${JSON.stringify({ type: 'status', status: 'connected' })}\n\n`);
-
-    // Keep-alive heartbeat interval every 3.5 seconds
-    const heartbeatTimer = setInterval(() => {
-      if (!res.writableEnded) {
-        res.write(`: keep-alive\n\n`);
-      }
-    }, 3500);
-
-    const abortController = new AbortController();
-    res.on('close', () => {
-      clearInterval(heartbeatTimer);
-      if (!res.writableEnded) {
-        abortController.abort();
-      }
-    });
-
-    try {
-      const stream = await ai.interactions.create(
-        {
-          model: requestedModel,
-          input: inputPayload as never,
-          system_instruction: systemInstruction,
-          generation_config: { thinking_level: thinkingLevel },
-          stream: true,
-          store: false,
-        },
-        { signal: abortController.signal },
-      );
-
-      for await (const event of stream) {
-        if (abortController.signal.aborted) break;
-        if (event.event_type === 'step.delta' && event.delta?.type === 'text' && event.delta.text) {
-          res.write(`data: ${JSON.stringify({ type: 'delta', text: event.delta.text })}\n\n`);
-        } else if (event.event_type === 'step.start' && event.step?.type === 'thought') {
-          res.write(`data: ${JSON.stringify({ type: 'status', status: 'thinking' })}\n\n`);
-        } else if (event.event_type === 'interaction.completed') {
-          res.write(`data: ${JSON.stringify({ type: 'done' })}\n\n`);
+      if (!useStream) {
+        try {
+          const interaction = await ai.interactions.create({
+            model: requestedModel,
+            input: inputPayload as never,
+            system_instruction: systemInstruction,
+            generation_config: { thinking_level: thinkingLevel },
+            store: false,
+          });
+          res.json({
+            text: interaction.output_text ?? '',
+            model: requestedModel,
+            provider: 'gemini',
+          });
+        } catch (err) {
+          const formatted = formatErrorMessage(err, 'gemini');
+          res.status(formatted.status).json({ error: formatted.message });
         }
-      }
-
-      clearInterval(heartbeatTimer);
-      if (!res.writableEnded) {
-        res.write(`data: ${JSON.stringify({ type: 'done' })}\n\n`);
-        res.end();
-      }
-    } catch (err) {
-      clearInterval(heartbeatTimer);
-      if (abortController.signal.aborted) {
-        if (!res.writableEnded) res.end();
         return;
       }
-      const formatted = formatGeminiError(err);
-      if (!res.writableEnded) {
-        res.write(`data: ${JSON.stringify({ type: 'error', error: formatted.message })}\n\n`);
-        res.end();
+
+      // Gemini Streaming SSE
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      res.flushHeaders?.();
+      res.write(`data: ${JSON.stringify({ type: 'status', status: 'connected', provider: 'gemini' })}\n\n`);
+
+      const heartbeatTimer = setInterval(() => {
+        if (!res.writableEnded) res.write(`: keep-alive\n\n`);
+      }, 3500);
+
+      const abortController = new AbortController();
+      res.on('close', () => {
+        clearInterval(heartbeatTimer);
+        if (!res.writableEnded) abortController.abort();
+      });
+
+      try {
+        const stream = await ai.interactions.create(
+          {
+            model: requestedModel,
+            input: inputPayload as never,
+            system_instruction: systemInstruction,
+            generation_config: { thinking_level: thinkingLevel },
+            stream: true,
+            store: false,
+          },
+          { signal: abortController.signal },
+        );
+
+        for await (const event of stream) {
+          if (abortController.signal.aborted) break;
+          if (event.event_type === 'step.delta' && event.delta?.type === 'text' && event.delta.text) {
+            res.write(`data: ${JSON.stringify({ type: 'delta', text: event.delta.text })}\n\n`);
+          } else if (event.event_type === 'step.start' && event.step?.type === 'thought') {
+            res.write(`data: ${JSON.stringify({ type: 'status', status: 'thinking' })}\n\n`);
+          } else if (event.event_type === 'interaction.completed') {
+            res.write(`data: ${JSON.stringify({ type: 'done' })}\n\n`);
+          }
+        }
+
+        clearInterval(heartbeatTimer);
+        if (!res.writableEnded) {
+          res.write(`data: ${JSON.stringify({ type: 'done' })}\n\n`);
+          res.end();
+        }
+      } catch (err) {
+        clearInterval(heartbeatTimer);
+        if (abortController.signal.aborted) {
+          if (!res.writableEnded) res.end();
+          return;
+        }
+        const formatted = formatErrorMessage(err, 'gemini');
+        if (!res.writableEnded) {
+          res.write(`data: ${JSON.stringify({ type: 'error', error: formatted.message })}\n\n`);
+          res.end();
+        }
       }
+      return;
+    }
+
+    // Handle OpenAI or OpenRouter Provider
+    if (provider === 'openai' || provider === 'openrouter') {
+      const endpoint =
+        provider === 'openai'
+          ? 'https://api.openai.com/v1/chat/completions'
+          : 'https://openrouter.ai/api/v1/chat/completions';
+
+      const openAiMessages = [
+        { role: 'system', content: systemInstruction },
+        ...body.messages.map((m) => ({
+          role: m.role,
+          content: buildStandardTextPrompt(m),
+        })),
+      ];
+
+      const requestHeaders: Record<string, string> = {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${userApiKey}`,
+      };
+
+      if (provider === 'openrouter') {
+        requestHeaders['HTTP-Referer'] = 'https://chikha.studio';
+        requestHeaders['X-Title'] = 'CHIKHA AI STUDIO 2027';
+      }
+
+      if (!useStream) {
+        try {
+          const apiRes = await fetch(endpoint, {
+            method: 'POST',
+            headers: requestHeaders,
+            body: JSON.stringify({
+              model: requestedModel,
+              messages: openAiMessages,
+            }),
+          });
+
+          if (!apiRes.ok) {
+            const errObj = await apiRes.json().catch(() => ({}));
+            const msg = (errObj as { error?: { message?: string } })?.error?.message || `HTTP ${apiRes.status}`;
+            res.status(apiRes.status).json({ error: msg });
+            return;
+          }
+
+          const data = (await apiRes.json()) as { choices?: Array<{ message?: { content?: string } }> };
+          const reply = data.choices?.[0]?.message?.content || '';
+          res.json({ text: reply, model: requestedModel, provider });
+        } catch (err) {
+          const formatted = formatErrorMessage(err, provider);
+          res.status(formatted.status).json({ error: formatted.message });
+        }
+        return;
+      }
+
+      // OpenAI / OpenRouter Streaming SSE
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      res.flushHeaders?.();
+      res.write(`data: ${JSON.stringify({ type: 'status', status: 'connected', provider })}\n\n`);
+
+      const abortController = new AbortController();
+      res.on('close', () => abortController.abort());
+
+      try {
+        const apiRes = await fetch(endpoint, {
+          method: 'POST',
+          headers: requestHeaders,
+          signal: abortController.signal,
+          body: JSON.stringify({
+            model: requestedModel,
+            messages: openAiMessages,
+            stream: true,
+          }),
+        });
+
+        if (!apiRes.ok) {
+          const errObj = await apiRes.json().catch(() => ({}));
+          const msg = (errObj as { error?: { message?: string } })?.error?.message || `HTTP ${apiRes.status}`;
+          res.write(`data: ${JSON.stringify({ type: 'error', error: msg })}\n\n`);
+          res.end();
+          return;
+        }
+
+        const reader = apiRes.body?.getReader();
+        if (!reader) {
+          res.write(`data: ${JSON.stringify({ type: 'error', error: 'No stream body available' })}\n\n`);
+          res.end();
+          return;
+        }
+
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() ?? '';
+
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed.startsWith('data:')) continue;
+            const dataStr = trimmed.slice(5).trim();
+            if (dataStr === '[DONE]') {
+              res.write(`data: ${JSON.stringify({ type: 'done' })}\n\n`);
+              continue;
+            }
+            try {
+              const parsed = JSON.parse(dataStr);
+              const chunk = parsed.choices?.[0]?.delta?.content;
+              if (chunk) {
+                res.write(`data: ${JSON.stringify({ type: 'delta', text: chunk })}\n\n`);
+              }
+            } catch {
+              // Ignore non-json chunks
+            }
+          }
+        }
+
+        if (!res.writableEnded) {
+          res.write(`data: ${JSON.stringify({ type: 'done' })}\n\n`);
+          res.end();
+        }
+      } catch (err) {
+        if (!res.writableEnded) {
+          const formatted = formatErrorMessage(err, provider);
+          res.write(`data: ${JSON.stringify({ type: 'error', error: formatted.message })}\n\n`);
+          res.end();
+        }
+      }
+      return;
+    }
+
+    // Handle Anthropic Provider
+    if (provider === 'anthropic') {
+      const endpoint = 'https://api.anthropic.com/v1/messages';
+      const actualModel = requestedModel.startsWith('claude-') ? requestedModel : 'claude-3-5-haiku-20241022';
+
+      const anthropicMessages = body.messages
+        .filter((m) => m && (m.role === 'user' || m.role === 'assistant'))
+        .map((m) => ({
+          role: m.role,
+          content: buildStandardTextPrompt(m),
+        }));
+
+      const requestHeaders: Record<string, string> = {
+        'Content-Type': 'application/json',
+        'x-api-key': userApiKey,
+        'anthropic-version': '2023-06-01',
+      };
+
+      if (!useStream) {
+        try {
+          const apiRes = await fetch(endpoint, {
+            method: 'POST',
+            headers: requestHeaders,
+            body: JSON.stringify({
+              model: actualModel,
+              max_tokens: 4096,
+              system: systemInstruction,
+              messages: anthropicMessages,
+            }),
+          });
+
+          if (!apiRes.ok) {
+            const errObj = await apiRes.json().catch(() => ({}));
+            const msg = (errObj as { error?: { message?: string } })?.error?.message || `HTTP ${apiRes.status}`;
+            res.status(apiRes.status).json({ error: msg });
+            return;
+          }
+
+          const data = (await apiRes.json()) as { content?: Array<{ type: string; text?: string }> };
+          const reply = data.content?.map((c) => c.text || '').join('') || '';
+          res.json({ text: reply, model: actualModel, provider: 'anthropic' });
+        } catch (err) {
+          const formatted = formatErrorMessage(err, 'anthropic');
+          res.status(formatted.status).json({ error: formatted.message });
+        }
+        return;
+      }
+
+      // Anthropic Streaming SSE
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      res.flushHeaders?.();
+      res.write(`data: ${JSON.stringify({ type: 'status', status: 'connected', provider: 'anthropic' })}\n\n`);
+
+      const abortController = new AbortController();
+      res.on('close', () => abortController.abort());
+
+      try {
+        const apiRes = await fetch(endpoint, {
+          method: 'POST',
+          headers: requestHeaders,
+          signal: abortController.signal,
+          body: JSON.stringify({
+            model: actualModel,
+            max_tokens: 4096,
+            system: systemInstruction,
+            messages: anthropicMessages,
+            stream: true,
+          }),
+        });
+
+        if (!apiRes.ok) {
+          const errObj = await apiRes.json().catch(() => ({}));
+          const msg = (errObj as { error?: { message?: string } })?.error?.message || `HTTP ${apiRes.status}`;
+          res.write(`data: ${JSON.stringify({ type: 'error', error: msg })}\n\n`);
+          res.end();
+          return;
+        }
+
+        const reader = apiRes.body?.getReader();
+        if (!reader) {
+          res.write(`data: ${JSON.stringify({ type: 'error', error: 'No stream body available' })}\n\n`);
+          res.end();
+          return;
+        }
+
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop() ?? '';
+
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed.startsWith('data:')) continue;
+            const dataStr = trimmed.slice(5).trim();
+            try {
+              const parsed = JSON.parse(dataStr);
+              if (parsed.type === 'content_block_delta' && parsed.delta?.text) {
+                res.write(`data: ${JSON.stringify({ type: 'delta', text: parsed.delta.text })}\n\n`);
+              } else if (parsed.type === 'message_stop') {
+                res.write(`data: ${JSON.stringify({ type: 'done' })}\n\n`);
+              }
+            } catch {
+              // Ignore invalid lines
+            }
+          }
+        }
+
+        if (!res.writableEnded) {
+          res.write(`data: ${JSON.stringify({ type: 'done' })}\n\n`);
+          res.end();
+        }
+      } catch (err) {
+        if (!res.writableEnded) {
+          const formatted = formatErrorMessage(err, 'anthropic');
+          res.write(`data: ${JSON.stringify({ type: 'error', error: formatted.message })}\n\n`);
+          res.end();
+        }
+      }
+      return;
     }
   });
 
+  // Serve static files in production or mount Vite middleware in development
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

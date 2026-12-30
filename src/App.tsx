@@ -1,12 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AiModelId,
+  ApiKeyTestStatus,
+  ApiProviderId,
   AttachmentItem,
   ChatMessage,
   Conversation,
+  SUPPORTED_MODELS,
   ScreenId,
   StudioSettings,
+  UserApiKeys,
   WorkspaceFile,
+  getProviderForModel,
 } from './types/studio';
 import { TRANSLATIONS } from './i18n/translations';
 import {
@@ -16,17 +21,21 @@ import {
   extractCodeBlocksFromMarkdown,
   isPreviewableLanguage,
   loadActiveConversationId,
+  loadApiKeyStatuses,
   loadConversations,
   loadPreviewHtml,
   loadSettings,
+  loadUserApiKeys,
   loadWorkspaceFiles,
   saveActiveConversationId,
+  saveApiKeyStatuses,
   saveConversations,
   savePreviewHtml,
   saveSettings,
+  saveUserApiKeys,
   saveWorkspaceFiles,
 } from './services/storageService';
-import { checkApiHealth, sendChatMessage } from './services/aiService';
+import { MissingApiKeyError, checkApiHealth, sendChatMessage } from './services/aiService';
 import { BrandMark } from './components/BrandMark';
 import { ChatScreen } from './components/ChatScreen';
 import { HistoryDrawer, HistoryList } from './components/HistoryDrawer';
@@ -34,6 +43,10 @@ import { PreviewScreen } from './components/PreviewScreen';
 import { FilesScreen } from './components/FilesScreen';
 import { CodeScreen } from './components/CodeScreen';
 import { SettingsScreen } from './components/SettingsScreen';
+import { WhatsNewScreen } from './components/WhatsNewScreen';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { PWAUpdateState, subscribeToPWAUpdates } from './services/pwaService';
+import { CURRENT_APP_VERSION } from './data/changelog';
 import {
   ChevronDownIcon,
   GearIcon,
@@ -46,6 +59,7 @@ import {
   TabPreviewIcon,
   TabSettingsIcon,
 } from './components/ChikhaIcons';
+import { Sparkles, Zap } from 'lucide-react';
 
 function makeEmptyConversation(): Conversation {
   const now = Date.now();
@@ -110,6 +124,12 @@ export default function App() {
     }
   }, [activeConversation, activeConversationId]);
 
+  const [userApiKeys, setUserApiKeys] = useState<UserApiKeys>(() => loadUserApiKeys());
+  const [apiKeyStatuses, setApiKeyStatuses] = useState<Record<ApiProviderId, ApiKeyTestStatus>>(() =>
+    loadApiKeyStatuses(),
+  );
+  const [pwaUpdate, setPwaUpdate] = useState<PWAUpdateState | null>(null);
+
   // Persist state
   useEffect(() => {
     saveConversations(conversations);
@@ -133,6 +153,22 @@ export default function App() {
     savePreviewHtml(previewHtml);
   }, [previewHtml]);
 
+  useEffect(() => {
+    saveUserApiKeys(userApiKeys);
+  }, [userApiKeys]);
+
+  useEffect(() => {
+    saveApiKeyStatuses(apiKeyStatuses);
+  }, [apiKeyStatuses]);
+
+  // Subscribe to service worker PWA updates
+  useEffect(() => {
+    const unsubscribe = subscribeToPWAUpdates((state) => {
+      setPwaUpdate(state);
+    });
+    return unsubscribe;
+  }, []);
+
   // Apply theme & RTL direction to <html>
   useEffect(() => {
     const root = document.documentElement;
@@ -148,7 +184,7 @@ export default function App() {
   // Check backend health once on mount
   useEffect(() => {
     checkApiHealth()
-      .then((res) => setApiConfigured(res.configured))
+      .then((res) => setApiConfigured(res.ok))
       .catch(() => setApiConfigured(false));
   }, []);
 
@@ -235,6 +271,7 @@ export default function App() {
       const finalText = await sendChatMessage({
         messages: historyForRequest,
         settings,
+        userApiKeys,
         signal: controller.signal,
         onDelta: (chunk) => {
           accumulated += chunk;
@@ -542,19 +579,19 @@ export default function App() {
       label: t.nav.settings,
       renderIcon: (active: boolean) => <TabSettingsIcon active={active} className="w-5 h-5" />,
     },
+    {
+      id: 'whats-new' as const,
+      label: t.nav.whatsNew,
+      renderIcon: (active: boolean) => (
+        <Sparkles className={`w-5 h-5 ${active ? 'text-[#F02DAB]' : 'text-[#A9A0B8]'}`} />
+      ),
+    },
   ];
 
   const getModelShortLabel = (modelId: AiModelId) => {
-    switch (modelId) {
-      case 'gemini-3.5-flash-lite':
-        return 'Flash Lite';
-      case 'gemini-4-hydrogen':
-        return 'Hydrogen 4';
-      case 'gemini-helium':
-        return 'Helium';
-      default:
-        return 'Flash Lite';
-    }
+    const meta = SUPPORTED_MODELS.find((m) => m.id === modelId);
+    if (meta) return meta.name;
+    return modelId;
   };
 
   return (
@@ -606,8 +643,30 @@ export default function App() {
 
       {/* Main Column */}
       <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-[#08060D]">
+        {/* Network-First PWA Update Notification Banner */}
+        {pwaUpdate?.hasUpdate && (
+          <div className="bg-gradient-to-r from-[#8B1CF5] via-[#A020F0] to-[#EC20A5] text-white px-3 sm:px-5 py-2 text-xs flex items-center justify-between shrink-0 shadow-lg z-30 animate-in slide-in-from-top duration-300">
+            <div className="flex items-center gap-2.5 truncate">
+              <Zap className="w-4 h-4 text-white shrink-0 animate-bounce" />
+              <div className="truncate">
+                <span className="font-bold">New version available ({pwaUpdate.version})! </span>
+                <span className="hidden sm:inline text-white/90">
+                  Update now for the latest features & improvements.
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={pwaUpdate.applyUpdate}
+              className="px-3 py-1 rounded-xl bg-white text-[#8B1CF5] hover:bg-white/90 active:scale-95 font-bold text-xs shrink-0 ml-2 shadow-md transition-all"
+            >
+              Update Now
+            </button>
+          </div>
+        )}
+
         {/* Compact, Unified Header — No duplicated elements or wasted bars */}
-        <header className="h-[52px] px-3 sm:px-5 flex items-center justify-between gap-2.5 bg-[#08060D] border-b border-[#1E152F] shrink-0 z-20">
+        <header className="h-[52px] px-3 sm:px-5 flex items-center justify-between gap-2 bg-[#08060D] border-b border-[#1E152F] shrink-0 z-20">
           {/* Left: Home Icon matching Reference UI */}
           <div className="flex items-center gap-1.5 min-w-0 relative">
             <button
@@ -628,7 +687,7 @@ export default function App() {
                 className="flex items-center gap-1 py-1 px-1.5 rounded-lg hover:bg-white/5 active:scale-98 transition-all text-start"
               >
                 <div className="min-w-0">
-                  <span className="font-display font-bold text-xs sm:text-sm text-white tracking-tight truncate block max-w-[130px] sm:max-w-[210px]">
+                  <span className="font-display font-bold text-xs sm:text-sm text-white tracking-tight truncate block max-w-[110px] sm:max-w-[200px]">
                     {activeConversation.title === 'New Conversation' ? 'CHIKHA AI STUDIO 2027' : activeConversation.title}
                   </span>
                 </div>
@@ -694,17 +753,36 @@ export default function App() {
             </div>
           </div>
 
-          {/* Right Zone: Model Selector, New Chat, History & Settings */}
+          {/* Right Zone: PWA Install, What's New, Model Selector, History, New Chat & Settings */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            {/* Elegant Model Selector Dropdown in Header */}
+            {/* In-App PWA Install Button */}
+            <PWAInstallButton compact />
+
+            {/* What's New Button with Current Version Tag */}
+            <button
+              type="button"
+              onClick={() => setActiveScreen('whats-new')}
+              title="What's New in CHIKHA AI STUDIO"
+              aria-label="What's New"
+              className={`h-8 px-2 sm:px-2.5 rounded-xl border flex items-center gap-1.5 text-xs font-semibold transition-all ${
+                activeScreen === 'whats-new'
+                  ? 'bg-[#F02DAB]/20 border-[#F02DAB] text-white shadow-sm shadow-[#F02DAB]/20'
+                  : 'bg-[#130E1F] border-[#271E3C] hover:border-[#F02DAB]/50 text-[#A9A0B8] hover:text-white'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#F02DAB] shrink-0" />
+              <span className="hidden sm:inline font-mono text-[11px]">{CURRENT_APP_VERSION}</span>
+            </button>
+
+            {/* Model Selector Dropdown in Header */}
             <div className="relative">
               <button
                 type="button"
                 onClick={() => setModelDropdownOpen((v) => !v)}
-                className="h-8 px-2.5 rounded-xl bg-[#130E1F] border border-[#271E3C] hover:border-[#EC20A5]/60 text-xs font-medium text-white flex items-center gap-1.5 transition-colors shadow-sm"
+                className="h-8 px-2 sm:px-2.5 rounded-xl bg-[#130E1F] border border-[#271E3C] hover:border-[#EC20A5]/60 text-xs font-medium text-white flex items-center gap-1.5 transition-colors shadow-sm"
               >
                 <SparkleModelIcon className="w-3.5 h-3.5 text-[#F02DAB]" />
-                <span className="truncate max-w-[90px] sm:max-w-[130px] hidden xs:inline">
+                <span className="truncate max-w-[80px] sm:max-w-[120px] hidden xs:inline">
                   {getModelShortLabel(settings.model)}
                 </span>
                 <span className="text-[10px] text-[#A9A0B8]">▾</span>
@@ -717,29 +795,43 @@ export default function App() {
                     onClick={() => setModelDropdownOpen(false)}
                     aria-hidden="true"
                   />
-                  <div className="absolute right-0 top-10 z-50 w-56 rounded-2xl bg-[#130E1F] border border-[#271E3C] p-1.5 shadow-2xl space-y-1">
-                    {([
-                      ['gemini-3.5-flash-lite', 'Gemini 3.5 Flash Lite', 'Ultra fast (~700ms)'],
-                      ['gemini-4-hydrogen', 'Gemini 4 Hydrogen', 'Deep reasoning & code'],
-                      ['gemini-helium', 'Gemini Helium', 'Balanced assistant'],
-                    ] as Array<[AiModelId, string, string]>).map(([id, title, desc]) => (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => {
-                          setSettings({ ...settings, model: id });
-                          setModelDropdownOpen(false);
-                        }}
-                        className={`w-full text-start p-2.5 rounded-xl text-xs transition-colors flex flex-col ${
-                          settings.model === id
-                            ? 'bg-gradient-to-r from-[#8B1CF5]/25 to-[#EC20A5]/25 text-white border border-[#EC20A5]/40'
-                            : 'text-[#A9A0B8] hover:text-white hover:bg-[#1A122B]'
-                        }`}
-                      >
-                        <span className="font-semibold">{title}</span>
-                        <span className="text-[10px] text-[#7E7492]">{desc}</span>
-                      </button>
-                    ))}
+                  <div className="absolute right-0 top-10 z-50 w-72 rounded-2xl bg-[#130E1F] border border-[#271E3C] p-2 shadow-2xl space-y-1 max-h-80 overflow-y-auto">
+                    <div className="px-2 py-1 text-[10px] uppercase font-mono text-[#706585] tracking-wider">
+                      Select Model ({SUPPORTED_MODELS.length})
+                    </div>
+                    {SUPPORTED_MODELS.map((model) => {
+                      const hasKey = Boolean(userApiKeys[model.provider]?.trim());
+                      return (
+                        <button
+                          key={model.id}
+                          type="button"
+                          onClick={() => {
+                            setSettings({ ...settings, model: model.id });
+                            setModelDropdownOpen(false);
+                          }}
+                          className={`w-full text-start p-2 rounded-xl text-xs transition-colors flex flex-col ${
+                            settings.model === model.id
+                              ? 'bg-gradient-to-r from-[#8B1CF5]/25 to-[#EC20A5]/25 text-white border border-[#EC20A5]/40'
+                              : 'text-[#A9A0B8] hover:text-white hover:bg-[#1A122B]'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="font-semibold text-white">{model.name}</span>
+                            <span className="text-[9px] uppercase px-1.5 py-0.2 rounded bg-[#201538] text-[#F02DAB]">
+                              {model.providerLabel}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between text-[10px] text-[#7E7492] mt-0.5">
+                            <span className="truncate max-w-[140px]">{model.tag}</span>
+                            {hasKey ? (
+                              <span className="text-emerald-400 font-medium">Key ready ✓</span>
+                            ) : (
+                              <span className="text-amber-400 font-medium">Key required</span>
+                            )}
+                          </div>
+                        </button>
+                      );
+                    })}
                   </div>
                 </>
               )}
@@ -751,7 +843,7 @@ export default function App() {
               onClick={() => setHistoryDrawerOpen(true)}
               title="History"
               aria-label="History"
-              className="h-8 px-2.5 rounded-xl bg-[#130E1F] border border-[#271E3C] hover:border-[#8B1CF5]/60 text-xs font-medium text-[#A9A0B8] hover:text-white flex items-center gap-1.5 transition-colors"
+              className="h-8 px-2 sm:px-2.5 rounded-xl bg-[#130E1F] border border-[#271E3C] hover:border-[#8B1CF5]/60 text-xs font-medium text-[#A9A0B8] hover:text-white flex items-center gap-1.5 transition-colors"
             >
               <HistoryClockIcon className="w-3.5 h-3.5" />
               <span className="text-[10px] font-mono text-[#F02DAB] tabular-nums">
@@ -765,7 +857,7 @@ export default function App() {
               onClick={handleNewChat}
               title={t.chat.newChat}
               aria-label={t.chat.newChat}
-              className="h-8 px-3 rounded-xl bg-gradient-to-r from-[#8B1CF5] to-[#EC20A5] text-white text-xs font-semibold hover:opacity-95 active:scale-[0.98] transition-all flex items-center gap-1 shadow-md shadow-[#EC20A5]/25 whitespace-nowrap"
+              className="h-8 px-2.5 sm:px-3 rounded-xl bg-gradient-to-r from-[#8B1CF5] to-[#EC20A5] text-white text-xs font-semibold hover:opacity-95 active:scale-[0.98] transition-all flex items-center gap-1 shadow-md shadow-[#EC20A5]/25 whitespace-nowrap"
             >
               <span className="text-sm font-light leading-none">+</span>
               <span className="hidden sm:inline">{t.chat.newChat}</span>
@@ -790,6 +882,15 @@ export default function App() {
 
         {/* Active Screen Viewport */}
         <main className="flex-1 min-h-0 overflow-hidden bg-[#08060D]">
+          {activeScreen === 'whats-new' && (
+            <WhatsNewScreen
+              onNavigate={setActiveScreen}
+              onApplyPwaUpdate={pwaUpdate?.applyUpdate}
+              hasPwaUpdate={Boolean(pwaUpdate?.hasUpdate)}
+              t={t}
+            />
+          )}
+
           {activeScreen === 'chat' && (
             <ChatScreen
               conversation={activeConversation}
@@ -800,6 +901,7 @@ export default function App() {
               isGenerating={isGenerating}
               errorMsg={errorMsg}
               settings={settings}
+              userApiKeys={userApiKeys}
               t={t}
               onSend={handleSendMessage}
               onStop={handleStopGeneration}
@@ -807,6 +909,7 @@ export default function App() {
               onOpenInCode={(code, lang) => handleOpenInCode(code, lang)}
               onOpenInPreview={handleOpenInPreview}
               onDismissError={() => setErrorMsg(null)}
+              onOpenSettings={() => setActiveScreen('settings')}
             />
           )}
 
@@ -853,8 +956,14 @@ export default function App() {
             <SettingsScreen
               settings={settings}
               onUpdateSettings={setSettings}
-              apiConfigured={apiConfigured}
+              userApiKeys={userApiKeys}
+              onUpdateUserApiKeys={setUserApiKeys}
+              apiKeyStatuses={apiKeyStatuses}
+              onUpdateApiKeyStatus={(prov, stat) =>
+                setApiKeyStatuses((prev) => ({ ...prev, [prov]: stat }))
+              }
               hasCustomLogo={Boolean(customLogoFile)}
+              onNavigateToWhatsNew={() => setActiveScreen('whats-new')}
               t={t}
             />
           )}

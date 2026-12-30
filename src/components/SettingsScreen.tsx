@@ -1,28 +1,47 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
+  AlertCircle,
   CheckCircle2,
   Cpu,
+  ExternalLink,
+  Eye,
+  EyeOff,
   Globe,
   Info,
+  KeyRound,
+  Loader2,
+  Lock,
   MessageSquare,
   Palette,
   RotateCcw,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
 } from 'lucide-react';
 import {
-  AiModelId,
+  ApiKeyTestStatus,
+  ApiProviderId,
   LanguageCode,
+  SUPPORTED_MODELS,
   StudioSettings,
   ThemeMode,
   ThinkingLevel,
+  UserApiKeys,
+  getProviderForModel,
 } from '../types/studio';
 import { TranslationBundle } from '../i18n/translations';
 import { DEFAULT_SETTINGS } from '../services/storageService';
+import { verifyApiKey } from '../services/aiService';
 
 interface SettingsScreenProps {
   settings: StudioSettings;
   onUpdateSettings: (next: StudioSettings) => void;
-  apiConfigured: boolean | null;
+  userApiKeys: UserApiKeys;
+  onUpdateUserApiKeys: (next: UserApiKeys) => void;
+  apiKeyStatuses: Record<ApiProviderId, ApiKeyTestStatus>;
+  onUpdateApiKeyStatus: (provider: ApiProviderId, status: ApiKeyTestStatus) => void;
   hasCustomLogo: boolean;
+  onNavigateToWhatsNew?: () => void;
   t: TranslationBundle;
 }
 
@@ -41,24 +60,145 @@ const PROMPT_PRESETS = [
   },
 ];
 
+interface ProviderConfig {
+  id: ApiProviderId;
+  name: string;
+  badge: string;
+  helpUrl: string;
+  helpLabel: string;
+  placeholder: string;
+  color: string;
+}
+
+const PROVIDERS: ProviderConfig[] = [
+  {
+    id: 'gemini',
+    name: 'Google Gemini',
+    badge: 'Recommended',
+    helpUrl: 'https://aistudio.google.com/app/apikey',
+    helpLabel: 'Get free key from Google AI Studio',
+    placeholder: 'AIzaSy...',
+    color: '#F02DAB',
+  },
+  {
+    id: 'openai',
+    name: 'OpenAI',
+    badge: 'GPT-4o & o3-mini',
+    helpUrl: 'https://platform.openai.com/api-keys',
+    helpLabel: 'Get key from OpenAI Platform',
+    placeholder: 'sk-proj-...',
+    color: '#10B981',
+  },
+  {
+    id: 'anthropic',
+    name: 'Anthropic',
+    badge: 'Claude 3.5 & 3.7',
+    helpUrl: 'https://console.anthropic.com/settings/keys',
+    helpLabel: 'Get key from Anthropic Console',
+    placeholder: 'sk-ant-...',
+    color: '#D97706',
+  },
+  {
+    id: 'openrouter',
+    name: 'OpenRouter',
+    badge: 'DeepSeek & Llama',
+    helpUrl: 'https://openrouter.ai/keys',
+    helpLabel: 'Get key from OpenRouter Dashboard',
+    placeholder: 'sk-or-v1-...',
+    color: '#8B5CF6',
+  },
+];
+
 export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   settings,
   onUpdateSettings,
-  apiConfigured,
+  userApiKeys,
+  onUpdateUserApiKeys,
+  apiKeyStatuses,
+  onUpdateApiKeyStatus,
   hasCustomLogo,
+  onNavigateToWhatsNew,
   t,
 }) => {
+  const [showKeyMap, setShowKeyMap] = useState<Record<string, boolean>>({});
+  const [testingMap, setTestingMap] = useState<Record<string, boolean>>({});
+  const [tempKeys, setTempKeys] = useState<UserApiKeys>({ ...userApiKeys });
+
   const update = <K extends keyof StudioSettings>(key: K, value: StudioSettings[K]) => {
     onUpdateSettings({ ...settings, [key]: value });
   };
 
+  const handleKeyChange = (provider: ApiProviderId, val: string) => {
+    setTempKeys((prev) => ({ ...prev, [provider]: val }));
+  };
+
+  const handleSaveKey = (provider: ApiProviderId) => {
+    const val = (tempKeys[provider] || '').trim();
+    const updated = { ...userApiKeys, [provider]: val };
+    if (!val) {
+      delete updated[provider];
+    }
+    onUpdateUserApiKeys(updated);
+  };
+
+  const handleDeleteKey = (provider: ApiProviderId) => {
+    const updated = { ...userApiKeys };
+    delete updated[provider];
+    setTempKeys((prev) => ({ ...prev, [provider]: '' }));
+    onUpdateUserApiKeys(updated);
+    onUpdateApiKeyStatus(provider, { status: 'untested', message: 'Key removed' });
+  };
+
+  const handleTestKey = async (provider: ApiProviderId) => {
+    const keyToTest = (tempKeys[provider] || userApiKeys[provider] || '').trim();
+    if (!keyToTest) {
+      onUpdateApiKeyStatus(provider, {
+        status: 'invalid',
+        message: 'Please enter a key before testing.',
+      });
+      return;
+    }
+
+    setTestingMap((prev) => ({ ...prev, [provider]: true }));
+    onUpdateApiKeyStatus(provider, { status: 'testing', message: 'Verifying with provider...' });
+
+    const result = await verifyApiKey(provider, keyToTest);
+
+    setTestingMap((prev) => ({ ...prev, [provider]: false }));
+
+    if (result.ok) {
+      // Auto-save verified key
+      handleSaveKey(provider);
+      onUpdateApiKeyStatus(provider, {
+        status: 'valid',
+        message: result.message || 'Key verified successfully.',
+        testedAt: Date.now(),
+      });
+    } else {
+      onUpdateApiKeyStatus(provider, {
+        status: 'invalid',
+        message: result.error || 'Key validation failed.',
+        testedAt: Date.now(),
+      });
+    }
+  };
+
+  const activeProvider = getProviderForModel(settings.model);
+  const hasActiveKey = Boolean(userApiKeys[activeProvider]?.trim());
+
   return (
     <div className="h-full overflow-y-auto px-3 sm:px-6 py-4 sm:py-6">
-      <div className="max-w-3xl mx-auto space-y-5 pb-6">
+      <div className="max-w-3xl mx-auto space-y-5 pb-10">
+        {/* Header */}
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-xl font-display font-bold text-[var(--chikha-text-primary)]">
-            {t.settings.title}
-          </h2>
+          <div>
+            <h2 className="text-xl font-display font-bold text-[var(--chikha-text-primary)]">
+              {t.settings.title}
+            </h2>
+            <p className="text-xs text-[var(--chikha-text-secondary)] mt-0.5">
+              Personal API keys, AI models, theme, and workspace preferences.
+            </p>
+          </div>
           <button
             type="button"
             onClick={() => onUpdateSettings(DEFAULT_SETTINGS)}
@@ -69,7 +209,311 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           </button>
         </div>
 
-        {/* Language & Theme */}
+        {/* SECTION 1: API KEYS (BYOK) - Prominently at Top */}
+        <section
+          id="api-keys"
+          className="rounded-2xl bg-[var(--chikha-bg-card)] border-2 border-[#A020F0]/40 p-4 sm:p-5 space-y-4 shadow-xl shadow-[#A020F0]/10"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-[#8B1CF5] to-[#F02DAB] p-0.5 flex items-center justify-center text-white shadow-md">
+                <KeyRound className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="text-sm sm:text-base font-display font-bold text-[var(--chikha-text-primary)] flex items-center gap-2">
+                  <span>API Keys</span>
+                  <span className="text-[10px] uppercase font-mono px-2 py-0.5 rounded-full bg-[#EC4899]/20 text-[#EC4899] font-bold tracking-wider">
+                    BYOK
+                  </span>
+                </h3>
+                <p className="text-xs text-[var(--chikha-text-secondary)]">
+                  Add your own provider keys. Keys are stored strictly on your device.
+                </p>
+              </div>
+            </div>
+
+            <div className="hidden sm:flex items-center gap-1 text-[11px] text-emerald-400 font-medium px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Zero-Log HTTPS</span>
+            </div>
+          </div>
+
+          {/* Privacy & Security Callout */}
+          <div className="p-3 rounded-xl bg-[#08060D]/80 border border-[#A020F0]/25 text-xs text-[var(--chikha-text-secondary)] flex items-start gap-2.5">
+            <Lock className="w-4 h-4 text-[#F02DAB] shrink-0 mt-0.5" />
+            <p className="leading-relaxed">
+              <strong>Device-Only Storage:</strong> Your API keys are saved locally in browser storage
+              and transmitted securely over HTTPS directly to model endpoints. They are never logged,
+              never tracked, and never committed to any repository.
+            </p>
+          </div>
+
+          {/* Provider Key Cards */}
+          <div className="space-y-3 pt-1">
+            {PROVIDERS.map((prov) => {
+              const isSaved = Boolean(userApiKeys[prov.id]?.trim());
+              const currentVal = tempKeys[prov.id] ?? userApiKeys[prov.id] ?? '';
+              const isVisible = Boolean(showKeyMap[prov.id]);
+              const isTesting = Boolean(testingMap[prov.id]);
+              const status = apiKeyStatuses[prov.id] || { status: 'untested' };
+              const isCurrentModelProvider = activeProvider === prov.id;
+
+              return (
+                <div
+                  key={prov.id}
+                  className={`p-3.5 sm:p-4 rounded-xl border transition-all ${
+                    isCurrentModelProvider
+                      ? 'bg-[#150F24] border-[#F02DAB]/60 shadow-md shadow-[#F02DAB]/10'
+                      : 'bg-[var(--chikha-bg-secondary)] border-[var(--chikha-border)]'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-semibold text-[var(--chikha-text-primary)]">
+                        {prov.name}
+                      </span>
+                      <span className="text-[10px] px-2 py-0.5 rounded-md bg-[#25183E] text-[var(--chikha-text-secondary)] font-mono">
+                        {prov.badge}
+                      </span>
+                      {isCurrentModelProvider && (
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#F02DAB]/20 text-[#F02DAB] font-bold">
+                          Selected Model Provider
+                        </span>
+                      )}
+                    </div>
+
+                    <a
+                      href={prov.helpUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-xs text-[#EC4899] hover:underline inline-flex items-center gap-1 font-medium"
+                    >
+                      <span>{prov.helpLabel}</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+
+                  {/* Input & Action Buttons */}
+                  <div className="space-y-2">
+                    <div className="flex items-center gap-2">
+                      <div className="relative flex-1">
+                        <input
+                          type={isVisible ? 'text' : 'password'}
+                          value={currentVal}
+                          onChange={(e) => handleKeyChange(prov.id, e.target.value)}
+                          onBlur={() => handleSaveKey(prov.id)}
+                          placeholder={prov.placeholder}
+                          autoComplete="off"
+                          spellCheck="false"
+                          className="w-full h-10 px-3 pr-10 rounded-xl bg-[#08060D] border border-[var(--chikha-border)] font-mono text-xs text-[var(--chikha-text-primary)] placeholder:text-[var(--chikha-text-muted)] focus:outline-none focus:border-[#F02DAB]"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setShowKeyMap((prev) => ({ ...prev, [prov.id]: !prev[prov.id] }))
+                          }
+                          title={isVisible ? 'Hide Key' : 'Show Key'}
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[var(--chikha-text-secondary)] hover:text-white"
+                        >
+                          {isVisible ? (
+                            <EyeOff className="w-4 h-4" />
+                          ) : (
+                            <Eye className="w-4 h-4" />
+                          )}
+                        </button>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleTestKey(prov.id)}
+                        disabled={isTesting || !currentVal.trim()}
+                        className="h-10 px-3.5 rounded-xl border border-[#A020F0]/50 bg-gradient-to-r from-[#9333EA]/30 to-[#EC4899]/30 hover:from-[#9333EA]/50 hover:to-[#EC4899]/50 active:scale-95 text-xs font-semibold text-white transition-all disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5 shrink-0"
+                      >
+                        {isTesting ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            <span>Testing...</span>
+                          </>
+                        ) : (
+                          <span>Test Key</span>
+                        )}
+                      </button>
+
+                      {isSaved && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteKey(prov.id)}
+                          title="Delete Key"
+                          className="h-10 w-10 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 active:scale-95 text-rose-400 flex items-center justify-center transition-all shrink-0"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Status Feedback Row */}
+                    <div className="flex items-center justify-between text-[11px] px-1">
+                      <div className="flex items-center gap-1.5">
+                        {status.status === 'valid' && (
+                          <span className="text-emerald-400 font-medium flex items-center gap-1">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>{status.message || 'Key verified & working'}</span>
+                          </span>
+                        )}
+                        {status.status === 'invalid' && (
+                          <span className="text-rose-400 font-medium flex items-center gap-1">
+                            <AlertCircle className="w-3.5 h-3.5" />
+                            <span>{status.message || 'Key invalid'}</span>
+                          </span>
+                        )}
+                        {status.status === 'untested' && isSaved && (
+                          <span className="text-amber-400/90 font-medium">
+                            Saved locally (untested) · Click Test Key to verify
+                          </span>
+                        )}
+                        {!isSaved && status.status === 'untested' && (
+                          <span className="text-[var(--chikha-text-muted)]">
+                            No key configured yet
+                          </span>
+                        )}
+                      </div>
+
+                      {isSaved && (
+                        <button
+                          type="button"
+                          onClick={() => handleSaveKey(prov.id)}
+                          className="text-[#EC4899] hover:underline font-medium"
+                        >
+                          Save Changes
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* SECTION 2: AI MODEL SELECTION */}
+        <section className="rounded-2xl bg-[var(--chikha-bg-card)] border border-[var(--chikha-border)] p-4 sm:p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-display font-semibold text-[var(--chikha-text-primary)]">
+              <Cpu className="w-4 h-4 text-[#EC4899]" />
+              <span>{t.settings.aiPreferences}</span>
+            </div>
+
+            {!hasActiveKey && (
+              <span className="text-[11px] font-semibold text-amber-400 bg-amber-400/10 border border-amber-400/30 px-2.5 py-0.5 rounded-full">
+                ⚠️ Key required for {activeProvider.toUpperCase()}
+              </span>
+            )}
+          </div>
+
+          <div className="space-y-2">
+            <label className="text-xs font-medium text-[var(--chikha-text-secondary)]">
+              Active Model ({SUPPORTED_MODELS.length} available across 4 providers)
+            </label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+              {SUPPORTED_MODELS.map((model) => {
+                const isSelected = settings.model === model.id;
+                const provKey = userApiKeys[model.provider]?.trim();
+                const hasKey = Boolean(provKey);
+
+                return (
+                  <button
+                    key={model.id}
+                    type="button"
+                    onClick={() => update('model', model.id)}
+                    className={`p-3 rounded-xl border text-start transition-all min-h-[78px] flex flex-col justify-between ${
+                      isSelected
+                        ? 'bg-[#9333EA]/20 border-[#EC4899] shadow-sm shadow-[#EC4899]/20'
+                        : 'bg-[var(--chikha-bg-secondary)] border-[var(--chikha-border)] hover:border-[#A020F0]/50'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-xs sm:text-sm font-semibold text-[var(--chikha-text-primary)]">
+                          {model.name}
+                        </span>
+                        <span className="text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded bg-[#201538] text-[#F02DAB]">
+                          {model.tag}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-[var(--chikha-text-muted)] line-clamp-2 mt-1">
+                        {model.description}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between mt-2 pt-1.5 border-t border-[var(--chikha-border)] text-[10px]">
+                      <span className="text-[var(--chikha-text-secondary)] font-medium">
+                        {model.providerLabel}
+                      </span>
+                      {hasKey ? (
+                        <span className="text-emerald-400 font-medium">Key configured ✓</span>
+                      ) : (
+                        <span className="text-amber-400 font-medium">No key configured</span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Reasoning Depth */}
+          <div className="space-y-2 pt-2 border-t border-[var(--chikha-border)]">
+            <label className="text-xs font-medium text-[var(--chikha-text-secondary)]">
+              {t.settings.reasoningDepth}
+            </label>
+            <div className="grid grid-cols-4 gap-2">
+              {(['minimal', 'low', 'medium', 'high'] as ThinkingLevel[]).map((level) => (
+                <button
+                  key={level}
+                  type="button"
+                  onClick={() => update('thinkingLevel', level)}
+                  className={`min-h-[42px] px-2 rounded-xl border text-xs font-medium capitalize transition-colors ${
+                    settings.thinkingLevel === level
+                      ? 'bg-gradient-to-r from-[#9333EA] to-[#EC4899] border-transparent text-white'
+                      : 'bg-[var(--chikha-bg-secondary)] border-[var(--chikha-border)] text-[var(--chikha-text-secondary)]'
+                  }`}
+                >
+                  {level}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* System Instructions */}
+          <div className="space-y-2 pt-2 border-t border-[var(--chikha-border)]">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-medium text-[var(--chikha-text-secondary)]">
+                {t.settings.systemPrompt}
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {PROMPT_PRESETS.map((preset) => (
+                  <button
+                    key={preset.label}
+                    type="button"
+                    onClick={() => update('systemInstruction', preset.text)}
+                    className="px-2 py-1 rounded-lg bg-[var(--chikha-bg-secondary)] border border-[var(--chikha-border)] text-[11px] text-[var(--chikha-text-secondary)] hover:text-[#EC4899]"
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <textarea
+              rows={3}
+              value={settings.systemInstruction}
+              onChange={(e) => update('systemInstruction', e.target.value)}
+              placeholder="Optional system instructions applied to every message..."
+              className="w-full px-3 py-2.5 rounded-xl bg-[var(--chikha-bg-secondary)] border border-[var(--chikha-border)] text-sm text-[var(--chikha-text-primary)] placeholder:text-[var(--chikha-text-muted)] focus:outline-none focus:border-[#A855F7]"
+            />
+          </div>
+        </section>
+
+        {/* SECTION 3: Language & Theme */}
         <section className="rounded-2xl bg-[var(--chikha-bg-card)] border border-[var(--chikha-border)] p-4 sm:p-5 space-y-5">
           <div>
             <div className="flex items-center gap-2 text-sm font-display font-semibold text-[var(--chikha-text-primary)] mb-3">
@@ -130,103 +574,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           </div>
         </section>
 
-        {/* AI Preferences */}
-        <section className="rounded-2xl bg-[var(--chikha-bg-card)] border border-[var(--chikha-border)] p-4 sm:p-5 space-y-4">
-          <div className="flex items-center gap-2 text-sm font-display font-semibold text-[var(--chikha-text-primary)]">
-            <Cpu className="w-4 h-4 text-[#EC4899]" />
-            <span>{t.settings.aiPreferences}</span>
-          </div>
-
-          <div className="space-y-2">
-            <label className="text-xs font-medium text-[var(--chikha-text-secondary)]">
-              {t.settings.model}
-            </label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              {([
-                [
-                  'gemini-3.5-flash-lite',
-                  'Gemini 3.5 Flash Lite',
-                  'Ultra-fast (~700ms), lightweight, ideal for mobile quick chat',
-                ],
-                [
-                  'gemini-4-hydrogen',
-                  'Gemini 4 Hydrogen',
-                  'Deep reasoning, multimodal, and code engineering',
-                ],
-                [
-                  'gemini-helium',
-                  'Gemini Helium',
-                  'Balanced speed and general intelligence',
-                ],
-              ] as Array<[AiModelId, string, string]>).map(([id, name, desc]) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => update('model', id)}
-                  className={`p-3 rounded-xl border text-start transition-colors min-h-[64px] ${
-                    settings.model === id
-                      ? 'bg-[#9333EA]/20 border-[#EC4899] text-[var(--chikha-text-primary)]'
-                      : 'bg-[var(--chikha-bg-secondary)] border-[var(--chikha-border)] text-[var(--chikha-text-secondary)]'
-                  }`}
-                >
-                  <div className="text-sm font-semibold">{name}</div>
-                  <div className="text-xs text-[var(--chikha-text-muted)] mt-0.5">{desc}</div>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <label className="text-xs font-medium text-[var(--chikha-text-secondary)]">
-              {t.settings.reasoningDepth}
-            </label>
-            <div className="grid grid-cols-4 gap-2">
-              {(['minimal', 'low', 'medium', 'high'] as ThinkingLevel[]).map((level) => (
-                <button
-                  key={level}
-                  type="button"
-                  onClick={() => update('thinkingLevel', level)}
-                  className={`min-h-[42px] px-2 rounded-xl border text-xs font-medium capitalize transition-colors ${
-                    settings.thinkingLevel === level
-                      ? 'bg-gradient-to-r from-[#9333EA] to-[#EC4899] border-transparent text-white'
-                      : 'bg-[var(--chikha-bg-secondary)] border-[var(--chikha-border)] text-[var(--chikha-text-secondary)]'
-                  }`}
-                >
-                  {level}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <label className="text-xs font-medium text-[var(--chikha-text-secondary)]">
-                {t.settings.systemPrompt}
-              </label>
-              <div className="flex flex-wrap gap-1.5">
-                {PROMPT_PRESETS.map((preset) => (
-                  <button
-                    key={preset.label}
-                    type="button"
-                    onClick={() => update('systemInstruction', preset.text)}
-                    className="px-2 py-1 rounded-lg bg-[var(--chikha-bg-secondary)] border border-[var(--chikha-border)] text-[11px] text-[var(--chikha-text-secondary)] hover:text-[#EC4899]"
-                  >
-                    {preset.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <textarea
-              rows={3}
-              value={settings.systemInstruction}
-              onChange={(e) => update('systemInstruction', e.target.value)}
-              placeholder="Optional instructions applied to every message..."
-              className="w-full px-3 py-2.5 rounded-xl bg-[var(--chikha-bg-secondary)] border border-[var(--chikha-border)] text-sm text-[var(--chikha-text-primary)] placeholder:text-[var(--chikha-text-muted)] focus:outline-none focus:border-[#A855F7]"
-            />
-          </div>
-        </section>
-
-        {/* Chat Preferences */}
+        {/* SECTION 4: Chat Preferences */}
         <section className="rounded-2xl bg-[var(--chikha-bg-card)] border border-[var(--chikha-border)] p-4 sm:p-5 space-y-3">
           <div className="flex items-center gap-2 text-sm font-display font-semibold text-[var(--chikha-text-primary)] mb-1">
             <MessageSquare className="w-4 h-4 text-[#A855F7]" />
@@ -268,46 +616,48 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
           })}
         </section>
 
-        {/* About & Version */}
-        <section className="rounded-2xl bg-[var(--chikha-bg-card)] border border-[var(--chikha-border)] p-4 sm:p-5 space-y-3">
-          <div className="flex items-center gap-2 text-sm font-display font-semibold text-[var(--chikha-text-primary)]">
-            <Info className="w-4 h-4 text-[#EC4899]" />
-            <span>{t.settings.about}</span>
+        {/* SECTION 5: About, Version & What's New */}
+        <section className="rounded-2xl bg-[var(--chikha-bg-card)] border border-[var(--chikha-border)] p-4 sm:p-5 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-sm font-display font-semibold text-[var(--chikha-text-primary)]">
+              <Info className="w-4 h-4 text-[#EC4899]" />
+              <span>{t.settings.about}</span>
+            </div>
+
+            {onNavigateToWhatsNew && (
+              <button
+                type="button"
+                onClick={onNavigateToWhatsNew}
+                className="px-3 py-1.5 rounded-xl border border-[#A020F0]/50 bg-gradient-to-r from-[#9333EA]/20 to-[#EC4899]/20 hover:from-[#9333EA]/30 hover:to-[#EC4899]/30 text-xs font-semibold text-white inline-flex items-center gap-1.5 transition-all shadow-sm"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[#F02DAB]" />
+                <span>View What's New Screen</span>
+              </button>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
             <div className="p-3 rounded-xl bg-[var(--chikha-bg-secondary)] border border-[var(--chikha-border)]">
-              <div className="text-[var(--chikha-text-muted)]">Product</div>
+              <div className="text-[var(--chikha-text-muted)]">Product Architecture</div>
               <div className="text-sm font-display font-semibold text-[var(--chikha-text-primary)] mt-0.5">
                 CHIKHA AI STUDIO 2027
               </div>
-            </div>
-            <div className="p-3 rounded-xl bg-[var(--chikha-bg-secondary)] border border-[var(--chikha-border)]">
-              <div className="text-[var(--chikha-text-muted)]">{t.settings.version}</div>
-              <div className="text-sm font-mono font-semibold text-[var(--chikha-text-primary)] mt-0.5 tabular-nums">
-                v1.0.0 (2027.1)
+              <div className="text-[11px] text-[var(--chikha-text-muted)] mt-1">
+                BYOK Multi-Provider · Installable PWA · Fullstack SPA
               </div>
             </div>
-          </div>
-
-          <div className="p-3 rounded-xl bg-[var(--chikha-bg-secondary)] border border-[var(--chikha-border)] text-xs text-[var(--chikha-text-secondary)] space-y-1.5">
-            <div className="flex items-center gap-2 text-[var(--chikha-text-primary)] font-medium">
-              <CheckCircle2 className="w-4 h-4 text-[#A855F7]" />
-              <span>
-                Server AI Gateway:{' '}
-                {apiConfigured === null
-                  ? 'Checking...'
-                  : apiConfigured
-                    ? 'Connected (server-side Gemini API)'
-                    : 'Waiting for GEMINI_API_KEY in Secrets'}
-              </span>
+            <div className="p-3 rounded-xl bg-[var(--chikha-bg-secondary)] border border-[var(--chikha-border)]">
+              <div className="text-[var(--chikha-text-muted)]">Current Build Version</div>
+              <div className="text-sm font-mono font-semibold text-[var(--chikha-text-primary)] mt-0.5 tabular-nums flex items-center gap-2">
+                <span>v2.4.0</span>
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 font-sans font-bold">
+                  Production Ready
+                </span>
+              </div>
+              <div className="text-[11px] text-[var(--chikha-text-muted)] mt-1 font-mono">
+                Node 22 · React 19 · Vite 8
+              </div>
             </div>
-            <p>
-              Brand Assets:{' '}
-              {hasCustomLogo
-                ? 'Custom uploaded CHIKHA AI logo loaded from Studio Files.'
-                : 'No external CHIKHA AI raster asset pack uploaded in repository; using clean brand typography and Lucide studio icons.'}
-            </p>
           </div>
         </section>
       </div>

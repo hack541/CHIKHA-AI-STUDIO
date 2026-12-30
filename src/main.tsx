@@ -1,5 +1,9 @@
-import {createRoot} from 'react-dom/client';
+import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import { registerServiceWorker } from './services/pwaService';
+
+// Initialize network-first PWA service worker
+registerServiceWorker();
 
 createRoot(document.getElementById('root')!).render(<App />);

@@ -1,8 +1,11 @@
 import {
+  ApiKeyTestStatus,
+  ApiProviderId,
   AttachmentItem,
   Conversation,
   ExtractedCodeBlock,
   StudioSettings,
+  UserApiKeys,
   WorkspaceFile,
 } from '../types/studio';
 
@@ -11,6 +14,8 @@ const ACTIVE_CONV_KEY = 'chikha_studio_active_conv_v1';
 const FILES_KEY = 'chikha_studio_files_v1';
 const SETTINGS_KEY = 'chikha_studio_settings_v1';
 const PREVIEW_HTML_KEY = 'chikha_studio_preview_html_v1';
+const API_KEYS_KEY = 'chikha_studio_user_api_keys_v1';
+const API_STATUS_KEY = 'chikha_studio_api_status_v1';
 
 export const DEFAULT_SETTINGS: StudioSettings = {
   language: 'en',
@@ -200,6 +205,48 @@ export function loadPreviewHtml(): string {
 export function savePreviewHtml(html: string): void {
   try {
     localStorage.setItem(PREVIEW_HTML_KEY, html);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadUserApiKeys(): UserApiKeys {
+  try {
+    const raw = localStorage.getItem(API_KEYS_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw);
+  } catch {
+    return {};
+  }
+}
+
+export function saveUserApiKeys(keys: UserApiKeys): void {
+  try {
+    localStorage.setItem(API_KEYS_KEY, JSON.stringify(keys));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadApiKeyStatuses(): Record<ApiProviderId, ApiKeyTestStatus> {
+  const defaults: Record<ApiProviderId, ApiKeyTestStatus> = {
+    gemini: { status: 'untested' },
+    openai: { status: 'untested' },
+    anthropic: { status: 'untested' },
+    openrouter: { status: 'untested' },
+  };
+  try {
+    const raw = localStorage.getItem(API_STATUS_KEY);
+    if (!raw) return defaults;
+    return { ...defaults, ...JSON.parse(raw) };
+  } catch {
+    return defaults;
+  }
+}
+
+export function saveApiKeyStatuses(statuses: Record<ApiProviderId, ApiKeyTestStatus>): void {
+  try {
+    localStorage.setItem(API_STATUS_KEY, JSON.stringify(statuses));
   } catch {
     // Ignore storage errors
   }

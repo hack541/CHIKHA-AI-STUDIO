@@ -4,10 +4,19 @@ import {
   Check,
   FileCode2,
   FileText,
+  KeyRound,
+  Sparkles,
   Square,
   X,
 } from 'lucide-react';
-import { AttachmentItem, ChatMessage, Conversation, StudioSettings } from '../types/studio';
+import {
+  AttachmentItem,
+  ChatMessage,
+  Conversation,
+  StudioSettings,
+  UserApiKeys,
+  getProviderForModel,
+} from '../types/studio';
 import { TranslationBundle } from '../i18n/translations';
 import { formatBytes, readFileAsAttachment } from '../services/storageService';
 import { MarkdownRenderer } from './MarkdownRenderer';
@@ -39,6 +48,7 @@ interface ChatScreenProps {
   isGenerating: boolean;
   errorMsg: string | null;
   settings: StudioSettings;
+  userApiKeys: UserApiKeys;
   t: TranslationBundle;
   onSend: (text: string, attachments: AttachmentItem[]) => void;
   onStop: () => void;
@@ -46,6 +56,7 @@ interface ChatScreenProps {
   onOpenInCode: (code: string, language: string) => void;
   onOpenInPreview: (code: string, language: string) => void;
   onDismissError: () => void;
+  onOpenSettings: () => void;
 }
 
 const WELCOME_ACTIONS = [
@@ -102,6 +113,7 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   isGenerating,
   errorMsg,
   settings,
+  userApiKeys,
   t,
   onSend,
   onStop,
@@ -109,11 +121,16 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
   onOpenInCode,
   onOpenInPreview,
   onDismissError,
+  onOpenSettings,
 }) => {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [attachError, setAttachError] = useState<string | null>(null);
   const [isListening, setIsListening] = useState(false);
   const [activeMenuMsgId, setActiveMenuMsgId] = useState<string | null>(null);
+  const [showMissingKeyModal, setShowMissingKeyModal] = useState(false);
+
+  const activeProvider = getProviderForModel(settings.model);
+  const hasActiveKey = Boolean(userApiKeys[activeProvider]?.trim());
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -199,6 +216,12 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
     e?.preventDefault();
     if (isGenerating) return;
     if (!draftInput.trim() && pendingAttachments.length === 0) return;
+
+    if (!hasActiveKey) {
+      setShowMissingKeyModal(true);
+      return;
+    }
+
     onSend(draftInput, pendingAttachments);
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
@@ -603,6 +626,35 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
             </div>
           )}
 
+          {/* Friendly API Key Required Banner */}
+          {!hasActiveKey && (
+            <div className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-gradient-to-r from-[#8B1CF5]/20 via-[#180E2B] to-[#EC20A5]/20 border border-[#EC20A5]/50 shadow-lg shadow-[#EC20A5]/10 animate-in fade-in duration-200">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-[#EC20A5]/20 border border-[#EC20A5]/40 flex items-center justify-center shrink-0">
+                  <KeyRound className="w-4 h-4 text-[#EC20A5]" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs font-bold text-white truncate flex items-center gap-1.5">
+                    <span>{activeProvider.toUpperCase()} Key Needed</span>
+                    <span className="text-[10px] px-1.5 py-0.2 rounded bg-[#EC20A5]/30 text-white font-mono uppercase">
+                      BYOK
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-[#A9A0B8] truncate">
+                    Add your personal key in Settings to chat with {settings.model}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#9333EA] to-[#EC4899] text-xs font-semibold text-white shadow-md hover:opacity-90 active:scale-95 transition-all shrink-0"
+              >
+                Add Key
+              </button>
+            </div>
+          )}
+
           {/* Floating Pill Input Bar */}
           <div className="flex items-center gap-2 p-1.5 ps-3 rounded-2xl bg-[#130E1F]/95 backdrop-blur-xl border border-[#271E3C] focus-within:border-[#F02DAB] focus-within:shadow-[0_0_20px_rgba(240,45,171,0.25)] shadow-xl transition-all">
             {/* Hidden File Inputs */}
@@ -697,6 +749,70 @@ export const ChatScreen: React.FC<ChatScreenProps> = ({
           </div>
         </div>
       </form>
+
+      {/* Friendly Missing Key Prompt Modal */}
+      {showMissingKeyModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4 animate-in fade-in duration-200"
+          onClick={() => setShowMissingKeyModal(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-[#130E20] border-2 border-[#EC20A5]/50 p-5 shadow-2xl text-white space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#8B1CF5] to-[#EC20A5] p-1 flex items-center justify-center">
+                  <KeyRound className="w-5 h-5 text-white" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold font-display">API Key Required</h3>
+                  <span className="text-[10px] text-[#A9A0B8]">CHIKHA AI STUDIO 2027</span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowMissingKeyModal(false)}
+                className="p-1 rounded-lg hover:bg-white/10 text-white/70 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2 text-xs text-[#A9A0B8] leading-relaxed">
+              <p>
+                To generate live AI responses with <strong className="text-white">{settings.model}</strong>,
+                please add your personal <strong className="text-[#EC20A5]">{activeProvider.toUpperCase()}</strong> API
+                key in Settings.
+              </p>
+              <div className="p-2.5 rounded-xl bg-[#08060D] border border-[#1E152F] text-[11px]">
+                🔒 <strong>Zero Server Storage:</strong> Your key is stored only on this device and
+                never logged or committed.
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMissingKeyModal(false);
+                  onOpenSettings();
+                }}
+                className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-[#8B1CF5] to-[#EC20A5] font-semibold text-xs text-white shadow-md shadow-[#EC20A5]/25 hover:opacity-95 active:scale-98 transition-all"
+              >
+                Open API Keys Settings
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowMissingKeyModal(false)}
+                className="px-3.5 py-2.5 rounded-xl border border-[var(--chikha-border)] bg-[var(--chikha-bg-card)] font-medium text-xs text-[var(--chikha-text-secondary)] hover:text-white"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

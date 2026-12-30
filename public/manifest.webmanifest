@@ -1,0 +1,33 @@
+{
+  "id": "/",
+  "name": "CHIKHA AI STUDIO 2027",
+  "short_name": "CHIKHA AI",
+  "description": "Mobile-first futuristic AI workspace with streaming chat, live preview, code editor, file manager, and user API key support.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "theme_color": "#08060D",
+  "background_color": "#08060D",
+  "categories": ["productivity", "developer", "utilities"],
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
